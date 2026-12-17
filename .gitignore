@@ -1,0 +1,16 @@
+# Betriebssystem- und Editor-Dateien
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Logs und temporäre Dateien
+*.log
+*.tmp
+*backup*.json
+
+# Lokale Poker-Session-Daten
+/Erster Getracketer Abend v2.json
