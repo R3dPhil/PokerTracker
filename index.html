@@ -6,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Poker Tracker Desktop</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23101914'/%3E%3Ctext x='32' y='56' font-size='72' text-anchor='middle' fill='%2386efac'%3E♠%3C/text%3E%3C/svg%3E">
 </head>
 
 <body>
@@ -132,26 +134,24 @@
           <span class="collapsed-title-copy" aria-hidden="true">Gespeicherte Sessions</span>
 
           <div class="home-card-body">
-            <table>
-              <div class="home-card-body">
-                <table id="saved-sessions-table">
-                  <thead>
-                    <tr>
-                      <th>Datum</th>
-                      <th>Titel</th>
-                      <th>Blinds</th>
-                      <th>Spieler</th>
-                      <th class="num">Hände</th>
-                      <th>Status</th>
-                      <th class="num">Aktionen</th>
-                      <th class="num sessions-expanded-col">Löschen</th>
-                    </tr>
-                  </thead>
-                  <tbody id="sessions-list-body"></tbody>
-                </table>
-              </div>
-              <tbody id="sessions-list-body"></tbody>
-            </table>
+            <div class="home-card-body">
+              <table id="saved-sessions-table">
+                <thead>
+                  <tr>
+                    <th>Datum</th>
+                    <th>Titel</th>
+                    <th>Blinds</th>
+                    <th>Spieler</th>
+                    <th class="num">Hände</th>
+                    <th>Status</th>
+                    <th class="num">Aktionen</th>
+                    <th class="num sessions-expanded-col">Löschen</th>
+                  </tr>
+                </thead>
+                <tbody id="sessions-list-body"></tbody>
+              </table>
+            </div>
+            <tbody id="sessions-list-body"></tbody>
           </div>
         </div>
       </div>
@@ -506,8 +506,8 @@
       <div id="stats-h2h-card" class="card">
         <div class="card-header">
           <div>
-            <h3>Head-to-Head Matchup</h3>
-            <span class="card-sub">Zeile gegen Spalte · Klick auf Matrix-Zelle wählt das Duell</span>
+            <h3>Head-to-Head Matchup<span class="card-sub"> (Zeile gegen Spalte · Klick auf Matrix-Zelle wählt das
+                Duell)</span></h3>
           </div>
         </div>
 
@@ -516,13 +516,6 @@
 
       <!-- NEUE CARD: REKORDE (TOP 5 GRÖSSTE POTS / WINS / VERLUSTE) -->
       <div id="stats-highlights-card" class="card">
-        <div class="card-header">
-          <div>
-            <h3>Rekorde & Ausreißer</h3>
-            <span class="card-sub">Top 5 im gewählten Auswertungsbereich</span>
-          </div>
-        </div>
-
         <div class="highlights-3-grid">
           <div class="mini-card">
             <div class="mini-card-head">
@@ -687,29 +680,100 @@
     </div>
 
     <!-- MODAL: BACKUP / IMPORT -->
-    <div id="modal-backup" class="modal-backdrop hidden">
-      <div class="modal">
-        <div class="card-header">
-          <h3>Datensicherung & Smart-Merge Import</h3>
-          <button type="button" id="btn-close-backup" class="btn-sm btn-outline">Schließen</button>
+<div id="modal-backup" class="modal-backdrop hidden">
+  <div class="modal modal-backup">
+    <div class="card-header">
+      <div class="backup-header-text">
+        <h3>Datensicherung & Smart-Merge Import</h3>
+        <p class="backup-subtitle">Alle Sessions oder gezielt eine einzelne Runde als JSON sichern und sicher zusammenführen.</p>
+      </div>
+      <button type="button" id="btn-close-backup" class="btn-sm btn-outline">Schließen</button>
+    </div>
+
+    <div class="backup-status-bar">
+      <div class="backup-status-left">
+        <span class="backup-status-dot" id="backup-status-dot" aria-hidden="true"></span>
+        <span>Letzter Export: <strong id="last-export-label">Noch nie</strong></span>
+      </div>
+      <span id="backup-session-count" class="badge badge-done">0 Sessions</span>
+    </div>
+
+    <!-- EXPORT -->
+    <div class="backup-section">
+      <div class="backup-section-head">
+        <span class="backup-icon backup-icon-export" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+        </span>
+        <div>
+          <div class="backup-section-title">Backup exportieren</div>
+          <div class="backup-section-desc">Vollständiges JSON-Backup oder einzelne Session</div>
         </div>
+      </div>
 
-        <p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:10px;">
-          Letzter Export: <strong id="last-export-label" style="color:var(--text-main);">Noch nie</strong>
-        </p>
+      <div class="field">
+        <label for="export-session-select">Export-Umfang</label>
+        <select id="export-session-select">
+          <option value="all">Alle Sessions (Vollbackup)</option>
+        </select>
+      </div>
 
-        <div style="margin-bottom:16px;">
-          <button type="button" id="btn-download-export" class="btn-primary">JSON-Backup herunterladen</button>
-        </div>
-
-        <div class="field">
-          <label for="input-import-file">JSON-Backup importieren (Smart-Merge mit Chip-Validierung)</label>
-          <input type="file" id="input-import-file" accept="application/json,.json" />
-        </div>
-
-        <div id="import-report-box" class="hand-log hidden" style="margin-top:12px;max-height:200px;"></div>
+      <div class="backup-export-footer">
+        <span id="export-scope-hint" class="backup-scope-hint">Exportiert alle gespeicherten Sessions und Spieler.</span>
+        <button type="button" id="btn-download-export" class="btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span id="export-btn-label">JSON-Backup herunterladen</span>
+        </button>
       </div>
     </div>
+
+    <!-- IMPORT -->
+    <div class="backup-section">
+      <div class="backup-section-head">
+        <span class="backup-icon backup-icon-import" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </span>
+        <div>
+          <div class="backup-section-title">Backup importieren</div>
+          <div class="backup-section-desc">Smart-Merge mit automatischer Chip-Validierung</div>
+        </div>
+      </div>
+
+      <label for="input-import-file" class="backup-dropzone" id="backup-dropzone">
+        <input type="file" id="input-import-file" class="backup-file-input" accept="application/json,.json" />
+        <span class="backup-dropzone-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <polyline points="9 15 12 12 15 15" />
+            <line x1="12" y1="12" x2="12" y2="18" />
+          </svg>
+        </span>
+        <span class="backup-dropzone-title">JSON-Datei auswählen oder hierher ziehen</span>
+        <span class="backup-dropzone-sub">Unterstützt PokerTrackerDesktop Backups (.json)</span>
+        <span class="backup-file-pill" id="import-file-name">Keine Datei gewählt</span>
+      </label>
+
+      <div id="import-report-box" class="hand-log backup-report hidden"></div>
+    </div>
+  </div>
+</div>
+
 
     <div id="toast-container"></div>
 

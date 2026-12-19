@@ -220,20 +220,19 @@ body:has(#view-table:not(.hidden)) main {
   border-radius: var(--radius);
   padding: 14px;
   margin-bottom: 16px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
-  scrollbar-gutter: stable;
 }
 
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
+.cell-protocol>.card:first-child {
+  flex: 0 0 var(--standings-height);
+  min-height: 95px;
+  max-height: calc(100% - 110px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+  /* scrollbar-gutter: stable; — nur aktivieren, wenn die rechten Ecken dort sauber gerundet bleiben */
 }
+
 
 .grid-2 {
   display: grid;
@@ -326,6 +325,9 @@ body:has(#view-table:not(.hidden)) main {
 .home-card-body {
   opacity: 1;
   transition: opacity calc(var(--home-title-duration) * 0.7) ease;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .home-split-layout.is-animating .home-card-body {
@@ -526,6 +528,12 @@ table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.86rem;
+}
+
+#saved-sessions-table {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 th,
@@ -1039,7 +1047,8 @@ th.num {
   justify-content: center;
   z-index: 2;
   pointer-events: none;
-  width: 292px; /* statt 260px */
+  width: 292px;
+  /* statt 260px */
   max-width: 52%;
 }
 
@@ -2431,7 +2440,8 @@ svg.line-chart {
 /* Toast */
 #toast-container {
   position: fixed;
-  top: 66px; /* Höhe deines Headers/Titels + etwas Luft */
+  top: 66px;
+  /* Höhe deines Headers/Titels + etwas Luft */
   left: 6px;
   right: auto;
   bottom: auto;
@@ -2955,5 +2965,276 @@ table.h2h-matrix th.h2h-col-head {
   .h2h-split,
   .highlights-3-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   MODAL: BACKUP / IMPORT
+   ========================================================================= */
+.modal.modal-backup {
+  max-width: 580px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.modal-backup .card-header {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 0;
+  padding-bottom: 10px;
+}
+
+.backup-header-text h3 {
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.backup-subtitle {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.backup-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.backup-status-bar strong {
+  color: var(--text-main);
+}
+
+.backup-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.backup-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+  flex-shrink: 0;
+}
+
+.backup-status-dot.is-ok {
+  background: var(--emerald);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.backup-section {
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.backup-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.backup-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.backup-icon-export {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.backup-icon-import {
+  background: rgba(59, 130, 246, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
+}
+
+.backup-section-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.backup-section-desc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+#export-session-select {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#export-session-select:hover {
+  border-color: rgba(148, 163, 184, 0.55);
+}
+
+#export-session-select:focus {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.backup-export-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.backup-scope-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  flex: 1;
+  min-width: 180px;
+}
+
+#btn-download-export {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.backup-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 18px 14px;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1.5px dashed rgba(148, 163, 184, 0.38);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.backup-dropzone:hover,
+.backup-dropzone.is-dragover {
+  border-color: var(--blue);
+  background: rgba(59, 130, 246, 0.08);
+}
+
+.backup-dropzone:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.backup-dropzone.has-file {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.backup-file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.backup-dropzone-icon,
+.backup-dropzone-title,
+.backup-dropzone-sub,
+.backup-file-pill {
+  pointer-events: none;
+}
+
+.backup-dropzone-icon {
+  color: #93c5fd;
+  margin-bottom: 2px;
+}
+
+.backup-dropzone.has-file .backup-dropzone-icon {
+  color: #6ee7b7;
+}
+
+.backup-dropzone-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.backup-dropzone-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.backup-file-pill {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-dropzone.has-file .backup-file-pill {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+}
+
+.backup-report {
+  margin-top: 2px;
+  max-height: 190px;
+  background: var(--bg-input);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 540px) {
+  #btn-download-export {
+    width: 100%;
   }
 }

@@ -171,12 +171,12 @@ class PokerHandEngine {
     this.dealerSeat = dealerSeat;
     this.mode = mode;
     this.gameVariant = gameVariant;
-    this.isPotLimit = 
-      gameVariant === "Pot-Limit Omaha (PLO)" || 
+    this.isPotLimit =
+      gameVariant === "Pot-Limit Omaha (PLO)" ||
       gameVariant === "Omaha-8 (O8)";
     this.isFixedLimit =
       gameVariant === "Limit Hold'em (LH)" ||
-      gameVariant === "Badugi (Badugi)"    || 
+      gameVariant === "Badugi (Badugi)" ||
       gameVariant === "2-7 Triple Draw (2-7 TD)";
 
 
@@ -598,6 +598,7 @@ class PokerHandEngine {
       this.payouts[winner.playerId] = (this.payouts[winner.playerId] || 0) + totalPot;
       this.street = "complete";
       this.logs.push(`🏆 ${winner.name} gewinnt ${totalPot} (alle anderen haben gefoldet)`);
+      this.verifyChipConservation();
       return;
     }
 
@@ -698,10 +699,12 @@ class PokerHandEngine {
       const minLevel = Math.min(...positive.map(c => c.remaining));
       let potAmount = 0;
       const eligible = [];
+      const contributions = {};
 
       positive.forEach(c => {
         c.remaining -= minLevel;
         potAmount += minLevel;
+        contributions[c.playerId] = (contributions[c.playerId] || 0) + minLevel;
         if (!c.folded) {
           eligible.push({ playerId: c.playerId, name: c.name, seat: c.seat });
         }
@@ -715,10 +718,14 @@ class PokerHandEngine {
 
         if (sameEligible) {
           prev.amount += potAmount;
+          Object.entries(contributions).forEach(([pid, amt]) => {
+            prev.contributions[pid] = (prev.contributions[pid] || 0) + amt;
+          });
         } else {
           pots.push({
             label: pots.length === 0 ? "Main Pot" : `Side Pot ${pots.length}`,
             amount: potAmount,
+            contributions,
             eligible
           });
         }
@@ -727,7 +734,12 @@ class PokerHandEngine {
     return pots;
   }
 
+
   settleShowdown(potSelectionsList, gameVariant = "") {
+    if (this.street !== "showdown") {
+      throw new Error(`settleShowdown() ist nur im Showdown erlaubt (aktueller Status: ${this.street}).`);
+    }
+
     const pots = this.computeSidePots();
     if (potSelectionsList.length !== pots.length) {
       throw new Error("Anzahl der Pot-Entscheidungen stimmt nicht überein.");
@@ -806,10 +818,16 @@ class PokerHandEngine {
     const startSum = this.players.reduce((s, p) => s + p.startStack, 0);
     const endSum = this.players.reduce((s, p) => s + p.stack, 0);
     if (startSum !== endSum) {
-      throw new Error(`Chip-Erhaltung verletzt! Start: ${startSum}, Ende: ${endSum}`);
+      const details = this.players
+        .map(p => `${p.name}: ${p.startStack} → ${p.stack} (${p.stack - p.startStack >= 0 ? '+' : ''}${p.stack - p.startStack})`)
+        .join('\n');
+      throw new Error(
+        `Chip-Erhaltung verletzt! Start: ${startSum}, Ende: ${endSum} (Diff: ${endSum - startSum})\n${details}`
+      );
     }
     return true;
   }
+
 }
 
 // =========================================================================
@@ -1160,56 +1178,6 @@ function buildV3PotsFromEngine(engine, potSelectionsList = [], foldWinnerId = nu
   const totalPot = engine.players.reduce((sum, pl) => sum + pl.totalCommitted, 0);
   const hiLo = isHiLoVariant(engine, gameVariant || engine.gameVariant);
 
-  const buildContributionsForPot = (potAmount, eligibleIds, levelCap = null) => {
-    const cleanPotAmount = Math.max(0, Number(potAmount) || 0);
-    if (cleanPotAmount === 0) return {};
-
-    const eligibleSet = new Set(eligibleIds || []);
-    const rawCaps = engine.players
-      .filter(pl => (Number(pl.totalCommitted) || 0) > 0)
-      .map(pl => {
-        const committed = Number(pl.totalCommitted) || 0;
-        const capped = typeof levelCap === "number" ? Math.min(committed, levelCap) : committed;
-        return {
-          playerId: pl.playerId,
-          isEligible: eligibleSet.has(pl.playerId),
-          cap: capped
-        };
-      })
-      .filter(x => x.cap > 0);
-
-    if (rawCaps.length === 0) return {};
-
-    const eligibleCaps = rawCaps.filter(x => x.isEligible);
-    const sourceCaps = eligibleCaps.length > 0 ? eligibleCaps : rawCaps;
-    const sourceSum = sourceCaps.reduce((s, x) => s + x.cap, 0);
-
-    const contributions = {};
-    let assigned = 0;
-
-    const shares = sourceCaps.map(item => {
-      const exact = sourceSum > 0
-        ? Math.floor((cleanPotAmount * item.cap) / sourceSum)
-        : Math.floor(cleanPotAmount / sourceCaps.length);
-      assigned += exact;
-      return { playerId: item.playerId, share: exact };
-    });
-
-    let rem = cleanPotAmount - assigned;
-    for (let i = 0; i < shares.length && rem > 0; i++) {
-      shares[i].share += 1;
-      rem--;
-    }
-
-    shares.forEach(s => {
-      if (s.share > 0) {
-        contributions[s.playerId] = s.share;
-      }
-    });
-
-    return contributions;
-  };
-
   if (rawPots.length === 0 && totalPot > 0) {
     const eligible = engine.players.filter(pl => !pl.folded).map(pl => pl.playerId);
     const rake = Number(rakeByPot[0] || 0);
@@ -1218,37 +1186,29 @@ function buildV3PotsFromEngine(engine, potSelectionsList = [], foldWinnerId = nu
       ? [{ playerId: foldWinnerId, amount: distributable, share: "whole/split" }]
       : [];
 
+    const contributions = {};
+    engine.players.forEach(pl => {
+      const committed = Number(pl.totalCommitted) || 0;
+      if (committed > 0) {
+        contributions[pl.playerId] = committed;
+      }
+    });
+
     return [{
       potIndex: 0,
       type: "main",
       amount: totalPot,
-      contributions: buildContributionsForPot(totalPot, eligible),
+      contributions,
       eligiblePlayers: eligible,
       rake,
       awards
     }];
   }
 
-  const cumulativePotLevels = [];
-  let accPot = 0;
-  for (const p of rawPots) {
-    accPot += Number(p.amount) || 0;
-    cumulativePotLevels.push(accPot);
-  }
-
-  const positiveContribs = engine.players
-    .map(p => Number(p.totalCommitted) || 0)
-    .filter(v => v > 0)
-    .sort((a, b) => a - b);
-
   return rawPots.map((pot, idx) => {
     const rake = Number(rakeByPot[idx] || 0);
     const distributable = Math.max(0, pot.amount - rake);
     const eligibleIds = pot.eligible.map(e => e.playerId);
-
-    const levelCap = idx === 0 && positiveContribs.length > 0
-      ? Math.min(pot.amount, positiveContribs[0])
-      : cumulativePotLevels[idx] ?? null;
 
     let awards = [];
     if (foldWinnerId) {
@@ -1276,7 +1236,7 @@ function buildV3PotsFromEngine(engine, potSelectionsList = [], foldWinnerId = nu
       potIndex: idx,
       type: idx === 0 ? "main" : "side",
       amount: pot.amount,
-      contributions: buildContributionsForPot(pot.amount, eligibleIds, levelCap),
+      contributions: pot.contributions,
       eligiblePlayers: eligibleIds,
       rake,
       awards
@@ -1425,6 +1385,10 @@ function migrateHandV2ToV3(rawHand) {
     bringInSeat: restHand.bringInSeat ?? null,
     smallBet: restHand.smallBet ?? null,
     bigBet: restHand.bigBet ?? null,
+    ...(typeof restHand.countAnteInMaxRaise === "boolean"
+      ? { countAnteInMaxRaise: restHand.countAnteInMaxRaise }
+      : {}),
+
     streets: restHand.streets ?? null,
     startSeats: restHand.startSeats || [],
     actions,
@@ -2442,6 +2406,7 @@ function getLiveBetBounds() {
   const isPotLimit = Boolean(engine.isPotLimit);
   const totalPot = engine.players.reduce((s, pl) => s + pl.totalCommitted, 0);
   const isPostflop = engine.street !== "preflop";
+  const isBet = engine.currentBet === 0;
 
   const rawMarkers = [];
 
@@ -2456,7 +2421,7 @@ function getLiveBetBounds() {
   rawMarkers.push(
     { label: "2x Pot", value: Math.min(maxBet, Math.max(minBet, engine.currentBet + totalPot * 2)) },
     { label: "1x Pot", value: Math.min(maxBet, Math.max(minBet, engine.currentBet + totalPot)) },
-    { label: "Minbet", value: minBet }
+    { label: isBet ? "Minbet" : "Minraise", value: minBet }
   );
 
   const markers = [];
@@ -2471,7 +2436,7 @@ function getLiveBetBounds() {
     ...markers
   ];
 
-  return { minBet, maxBet, allInTotal, isPotLimit, markers, snapTargets, legal, street: engine.street };
+  return { minBet, maxBet, allInTotal, isPotLimit, isBet, markers, snapTargets, legal, street: engine.street };
 }
 
 
@@ -2480,8 +2445,7 @@ function setLiveRaiseValue(val, mode = "exact", prevVal = null) {
   const bounds = getLiveBetBounds();
   const session = AppState.sessions[AppState.activeSessionId];
   if (!bounds || !session) return;
-
-  const { minBet, maxBet, allInTotal, isPotLimit, markers, snapTargets } = bounds;
+  const { minBet, maxBet, allInTotal, isPotLimit, isBet, markers, snapTargets } = bounds;
   const inp = document.getElementById("input-raise-to");
   const currentPrev = prevVal !== null ? prevVal : (Number(inp.value) || minBet);
   let next = Math.max(minBet, Math.min(maxBet, Math.round(val)));
@@ -2514,9 +2478,11 @@ function setLiveRaiseValue(val, mode = "exact", prevVal = null) {
 
   const raiseLabel = document.getElementById("raise-btn-label");
   if (raiseLabel) {
-    const label = next >= allInTotal ? "Raise [R] (All-In)" : "Raise [R]";
+    const verb = isBet ? "Bet" : "Raise";
+    const label = next >= allInTotal ? `${verb} [R] (All-In)` : `${verb} [R]`;
     raiseLabel.innerHTML = formatActionBtnHtml(next, label);
   }
+
 
   const topAllInBtn = document.getElementById("btn-slider-allin");
   if (topAllInBtn) {
@@ -3141,9 +3107,9 @@ async function finalizeCompletedHand(session, engine, potSelectionsList) {
     mode: engine.mode,
     ante: engine.ante,
     bringInSeat: engine.mode === "stud" ? (engine.initialBringInSeat ?? engine.bringInSeat) : engine.bringInSeat,
-    smallBet: engine.smallBet,
-
-    bigBet: engine.bigBet,
+    smallBet: engine.mode === "stud" ? engine.smallBet : null,
+    bigBet: engine.mode === "stud" ? engine.bigBet : null,
+    countAnteInMaxRaise: Boolean(engine.countAnteInMaxRaise),
     streets: engine.streets,
     startSeats: engine.players.map(p => ({
       playerId: p.playerId,
@@ -3456,7 +3422,10 @@ function renderEquityChart(sessions, statsList) {
   legend.innerHTML = "";
 
   const colors = ["#10b981", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#f97316", "#84cc16"];
-  const allHands = [];
+  const allHands = [...sessions]
+    .sort((a, b) => (a.startedAt || a.createdAt || 0) - (b.startedAt || b.createdAt || 0))
+    .flatMap(s => s.hands || []);
+
   sessions.forEach(s => (s.hands || []).forEach(h => allHands.push(h)));
 
   if (allHands.length === 0 || statsList.length === 0) return;
@@ -3639,7 +3608,10 @@ function replayAndValidateSession(session) {
       smallBet: hand.smallBet || (studCfg ? studCfg.smallBet : 0),
       bigBet: hand.bigBet || (studCfg ? studCfg.bigBet : 0),
       gameVariant: hand.gameVariant || "",
-      countAnteInMaxRaise: true
+      countAnteInMaxRaise: typeof hand.countAnteInMaxRaise === "boolean"
+        ? hand.countAnteInMaxRaise
+        : true
+
     });
 
     for (const a of hand.actions) {
@@ -3659,18 +3631,24 @@ function replayAndValidateSession(session) {
       engine.act(a.playerId, a.type, a.amount);
     }
 
-    if (Array.isArray(hand.pots) && hand.pots.length > 0 && hand.pots.some(p => Array.isArray(p.awards) && p.awards.length > 0)) {
-      const potSelections = hand.pots.map(pot => {
-        if (isHiLoVariant(engine, hand.gameVariant)) {
-          const highIds = (pot.awards || []).filter(aw => aw.share === "high").map(aw => aw.playerId);
-          const lowIds = (pot.awards || []).filter(aw => aw.share === "low").map(aw => aw.playerId);
-          return { highIds, lowIds };
-        }
-        return (pot.awards || []).map(aw => aw.playerId);
-      });
-      engine.settleShowdown(potSelections, hand.gameVariant);
-    } else if (hand.showdownWinners && hand.showdownWinners.length > 0) {
-      engine.settleShowdown(hand.showdownWinners, hand.gameVariant);
+    if (engine.street === "showdown") {
+      if (
+        Array.isArray(hand.pots) &&
+        hand.pots.length > 0 &&
+        hand.pots.some(p => Array.isArray(p.awards) && p.awards.length > 0)
+      ) {
+        const potSelections = hand.pots.map(pot => {
+          if (isHiLoVariant(engine, hand.gameVariant)) {
+            const highIds = (pot.awards || []).filter(aw => aw.share === "high").map(aw => aw.playerId);
+            const lowIds = (pot.awards || []).filter(aw => aw.share === "low").map(aw => aw.playerId);
+            return { highIds, lowIds };
+          }
+          return (pot.awards || []).map(aw => aw.playerId);
+        });
+        engine.settleShowdown(potSelections, hand.gameVariant);
+      } else if (hand.showdownWinners && hand.showdownWinners.length > 0) {
+        engine.settleShowdown(hand.showdownWinners, hand.gameVariant);
+      }
     }
 
     if (engine.street !== "complete") {
@@ -3712,34 +3690,31 @@ function replayAndValidateSession(session) {
 // 8. V3 EXPORT & SMART-MERGE IMPORT INKL. V2-MIGRATION & VALIDIERUNG
 // =========================================================================
 async function exportAllData() {
-  const normalizedSessions = {};
-  Object.entries(AppState.sessions || {}).forEach(([sid, sess]) => {
-    normalizedSessions[sid] = migrateSessionV2ToV3(sess);
-  });
-
-  const payload = {
-    app: "PokerTrackerDesktop",
-    version: exportversion,
-    exportedAt: new Date().toISOString(),
-    players: AppState.players,
-    sessions: normalizedSessions
-  };
+  const selectedId = document.getElementById("export-session-select")?.value || "all";
+  const { isSingle, sessionTitle, payload } = buildExportPayload(selectedId);
+  
+  const slug = sessionTitle
+    .toLowerCase()
+    .replace(/[^a-z0-9äöüß]+/gi, "-")
+    .replace(/^-|-$/g, "") || "session";
+  const filename = isSingle
+    ? `poker-session-${slug}.json`
+    : `poker-backup-${new Date().toISOString().slice(0, 10)}.json`;
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `poker-tracker-v3-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = filename; // <-- nutzt den erzeugten Dateinamen
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   URL.revokeObjectURL(url);
 
-  AppState.lastExportAt = Date.now();
-  const exportLabel = document.getElementById("last-export-label");
-  if (exportLabel) {
-    exportLabel.textContent = new Date(AppState.lastExportAt).toLocaleString("de-DE");
+  if (!isSingle) {
+    // Hier deinen bestehenden Code zum Speichern von "Letzter Export" lassen
+    syncBackupStatusDot();
   }
-  await persistState();
-  showToast("V3-Sicherung erfolgreich heruntergeladen.");
 }
 
 async function importAndMergeData(file) {
@@ -4469,6 +4444,43 @@ function bindEvents() {
         resizerProtocol.setAttribute("aria-valuetext", `${currentHeightProtocol} Pixel Session-Bilanz`);
       }
     }
+
+    const exportSelect = document.getElementById("export-session-select");
+    exportSelect?.addEventListener("change", updateExportScopeUI);
+
+    const dropzone = document.getElementById("backup-dropzone");
+    const importInput = document.getElementById("input-import-file");
+    const importFilePill = document.getElementById("import-file-name");
+
+    importInput?.addEventListener("change", () => {
+      const file = importInput.files?.[0];
+      if (importFilePill) importFilePill.textContent = file ? file.name : "Keine Datei gewählt";
+      dropzone?.classList.toggle("has-file", Boolean(file));
+    });
+
+    ["dragenter", "dragover"].forEach(evt => {
+      dropzone?.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+
+    dropzone?.addEventListener("dragleave", e => {
+      if (!dropzone.contains(e.relatedTarget)) {
+        dropzone.classList.remove("is-dragover");
+      }
+    });
+
+    dropzone?.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("is-dragover");
+      const files = e.dataTransfer?.files;
+      if (files && files.length > 0 && importInput) {
+        importInput.files = files;
+        importInput.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+
   };
 
   window.applyLayoutResizers = applyLayoutResizers;
@@ -4889,9 +4901,11 @@ function bindEvents() {
       ? bounds.minBet
       : Math.max(bounds.minBet, Math.min(bounds.maxBet, Math.round(typed)));
 
-    const label = preview >= allInTotal ? "Raise [R] (All-In)" : "Raise [R]";
+    const verb = bounds.isBet ? "Bet" : "Raise";
+    const label = preview >= allInTotal ? `${verb} [R] (All-In)` : `${verb} [R]`;
     raiseLabel.innerHTML = formatActionBtnHtml(preview, label);
   });
+
 
   raiseInput?.addEventListener("change", commitRaiseInputValue);
   raiseInput?.addEventListener("blur", commitRaiseInputValue);
@@ -5660,4 +5674,119 @@ async function clearSessionsMemory({ keepActive = false, clearPlayers = false } 
       ? "Alle anderen Sessions gelöscht."
       : "Alle gespeicherten Sessions gelöscht."
   );
+}
+
+function syncBackupStatusDot() {
+  const dot = document.getElementById("backup-status-dot");
+  const label = document.getElementById("last-export-label");
+  if (!dot || !label) return;
+  dot.classList.toggle("is-ok", label.textContent.trim() !== "Noch nie");
+}
+
+function updateExportScopeUI() {
+  const select = document.getElementById("export-session-select");
+  const hint = document.getElementById("export-scope-hint");
+  const btnLabel = document.getElementById("export-btn-label");
+  if (!select) return;
+
+  const isSingle = select.value !== "all";
+  if (hint) {
+    hint.textContent = isSingle
+      ? "Exportiert nur die gewählte Session inkl. beteiligter Spieler (setzt das 7-Tage-Backup nicht zurück)."
+      : "Exportiert alle gespeicherten Sessions und Spieler.";
+  }
+  if (btnLabel) {
+    btnLabel.textContent = isSingle ? "Session exportieren" : "JSON-Backup herunterladen";
+  }
+}
+
+function populateExportSessionSelect() {
+  const select = document.getElementById("export-session-select");
+  const countBadge = document.getElementById("backup-session-count");
+  if (!select) return;
+
+  const prevValue = select.value || "all";
+  const sessions = Object.values(AppState.sessions || {})
+    .sort((a, b) => (b.startedAt || b.createdAt || 0) - (a.startedAt || a.createdAt || 0));
+
+  if (countBadge) {
+    countBadge.textContent = sessions.length === 1 ? "1 Session" : `${sessions.length} Sessions`;
+  }
+
+  select.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "all";
+  allOpt.textContent = `Alle Sessions (${sessions.length} – Vollbackup)`;
+  select.appendChild(allOpt);
+
+  sessions.forEach(s => {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    const ts = s.startedAt || s.createdAt;
+    const dateStr = ts ? new Date(ts).toLocaleDateString("de-DE") : "Ohne Datum";
+    const handCount = (s.hands || []).length;
+    const statusTag = s.status === "completed" ? "" : " · aktiv";
+    opt.textContent = `${dateStr} – ${s.title || "Unbenannte Session"} (${handCount} Hände${statusTag})`;
+    select.appendChild(opt);
+  });
+
+  select.value = (prevValue === "all" || AppState.sessions?.[prevValue]) ? prevValue : "all";
+  updateExportScopeUI();
+  syncBackupStatusDot();
+}
+
+function buildExportPayload(selectedSessionId = "all") {
+  const allSessions = AppState.sessions || {};
+  const allPlayers = AppState.players || {};
+  const isSingle = selectedSessionId !== "all" && allSessions[selectedSessionId];
+
+  const sessionsOut = {};
+  const playersOut = {};
+
+  const targetSessions = isSingle
+    ? [allSessions[selectedSessionId]]
+    : Object.values(allSessions);
+
+  const playerIds = new Set();
+
+  targetSessions.forEach(s => {
+    const hands = (s.hands || []).map(h =>
+      typeof migrateHandV2ToV3 === "function" ? migrateHandV2ToV3(h, s) : h
+    );
+    sessionsOut[s.id] = { ...s, hands };
+
+    if (isSingle) {
+      (s.seats || []).forEach(seat => seat.playerId && playerIds.add(seat.playerId));
+      (s.adjustments || []).forEach(a => a.playerId && playerIds.add(a.playerId));
+      hands.forEach(h => {
+        (h.startSeats || []).forEach(seat => seat.playerId && playerIds.add(seat.playerId));
+        Object.keys(h.deltas || {}).forEach(pid => playerIds.add(pid));
+        (h.actions || []).forEach(a => a.playerId && playerIds.add(a.playerId));
+        (h.pots || []).forEach(pot => {
+          Object.keys(pot.contributions || {}).forEach(pid => playerIds.add(pid));
+          (pot.awards || []).forEach(aw => aw.playerId && playerIds.add(aw.playerId));
+        });
+      });
+    }
+  });
+
+  if (isSingle) {
+    playerIds.forEach(pid => {
+      if (allPlayers[pid]) playersOut[pid] = allPlayers[pid];
+    });
+  } else {
+    Object.assign(playersOut, allPlayers);
+  }
+
+  return {
+    isSingle: Boolean(isSingle),
+    sessionTitle: isSingle ? (allSessions[selectedSessionId].title || selectedSessionId) : "",
+    payload: {
+      app: "PokerTrackerDesktop",
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      players: playersOut,
+      sessions: sessionsOut
+    }
+  };
 }
