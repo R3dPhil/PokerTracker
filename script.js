@@ -1149,15 +1149,19 @@ async function persistState() {
 function computeSessionStacks(session) {
   const stacks = {};
   const invested = {};
+  const cashedOut = {};
   session.seats.forEach(s => {
     stacks[s.playerId] = s.initialStack;
     invested[s.playerId] = s.initialStack;
+    cashedOut[s.playerId] = 0;
   });
 
   (session.adjustments || []).forEach(adj => {
     stacks[adj.playerId] = (stacks[adj.playerId] || 0) + adj.amount;
     if (adj.isBuyIn) {
       invested[adj.playerId] = (invested[adj.playerId] || 0) + adj.amount;
+    } else if (adj.type === "cashout" && adj.amount < 0) {
+      cashedOut[adj.playerId] = (cashedOut[adj.playerId] || 0) + Math.abs(adj.amount);
     }
   });
 
@@ -1167,8 +1171,9 @@ function computeSessionStacks(session) {
     });
   });
 
-  return { stacks, invested };
+  return { stacks, invested, cashedOut };
 }
+
 
 // =========================================================================
 // V3 POT- & SHOWDOWN-AUFBAU SOWIE KONSISTENZPRÜFUNG
@@ -1556,8 +1561,11 @@ function analyzeStats(sessionList) {
         const st = ensure(adj.playerId);
         st.buyIns += amt / BUYIN_UNIT_CHIPS;
         st.buyInChips += amt;
+      } else if (adj.type === "bounty_27o" && amt !== 0) {
+        ensure(adj.playerId).net += amt;
       }
     });
+
 
     (session.hands || []).forEach(hand => {
       const activeIds = new Set((hand.startSeats || []).map(s => s.playerId));
@@ -2141,11 +2149,21 @@ function renderHomeView() {
   AppState.draftSeats.forEach((s, idx) => {
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td>Platz ${idx + 1}</td>
-      <td><strong>${s.name}</strong></td>
-      <td class="num">${s.stack}</td>
-      <td class="num"><button class="btn-sm btn-danger" data-remove-draft="${idx}">Entfernen</button></td>
-    `;
+    <td>
+      <span class="seat-cell-order">
+        <span class="seat-order-actions">
+          <button type="button" class="btn-seat-move" title="Nach oben"
+                  data-move-draft="up" data-index="${idx}" ${idx === 0 ? "disabled" : ""}>▲</button>
+          <button type="button" class="btn-seat-move" title="Nach unten"
+                  data-move-draft="down" data-index="${idx}" ${idx === AppState.draftSeats.length - 1 ? "disabled" : ""}>▼</button>
+        </span>
+        <span>Platz ${idx + 1}</span>
+      </span>
+    </td>
+    <td><strong>${s.name}</strong></td>
+    <td class="num">${s.stack}</td>
+    <td class="num"><button type="button" class="btn-sm btn-danger" data-remove-draft="${idx}">Entfernen</button></td>
+  `;
     draftBody.appendChild(tr);
   });
 
@@ -2209,6 +2227,23 @@ function renderHomeView() {
     });
   });
 }
+
+document.getElementById("draft-seats-body").addEventListener("click", (e) => {
+  const moveBtn = e.target.closest("[data-move-draft]");
+  if (!moveBtn) return;
+
+  const idx = Number(moveBtn.dataset.index);
+  const dir = moveBtn.dataset.moveDraft === "up" ? -1 : 1;
+  const targetIdx = idx + dir;
+
+  if (!Number.isInteger(idx) || targetIdx < 0 || targetIdx >= AppState.draftSeats.length) return;
+
+  [AppState.draftSeats[idx], AppState.draftSeats[targetIdx]] =
+    [AppState.draftSeats[targetIdx], AppState.draftSeats[idx]];
+
+  renderHomeView();
+});
+
 
 async function session_delete(sessionId) {
   if (!sessionId || !AppState.sessions?.[sessionId]) {
@@ -2813,7 +2848,8 @@ function renderTableView() {
     themeBtn.innerHTML = AppState.isRedTheme ? "Tisch<br>Rot (BB)" : "Tisch<br>Grün";
   }
 
-  const { stacks, invested } = computeSessionStacks(session);
+  const { stacks, invested, cashedOut } = computeSessionStacks(session);
+
 
   tableEl.querySelectorAll(".seat-slot").forEach(el => el.remove());
 
@@ -2845,7 +2881,7 @@ function renderTableView() {
     slot.style.setProperty("--coin-dy", `${layout.coinDy}px`);
 
     const seatHtml = `
-      <div class="seat-box ${isInHand ? "in-hand" : "folded"} ${isAllIn ? "allin" : ""} ${isTurn ? "active-turn" : ""}">
+      <div class="seat-box ${isInHand ? "in-hand" : "folded"} ${isAllIn ? "allin" : ""} ${isTurn ? "active-turn" : ""}" data-swap-player-id="${seatObj.playerId}">
         <div class="seat-top">
           <span class="seat-name">${seatObj.name}</span>
           ${pos ? `<span class="badge ${badgeClass}">${pos}</span>` : ""}
@@ -2856,6 +2892,7 @@ function renderTableView() {
         </div>
       </div>
     `;
+
 
     const coinHtml = streetBet > 0
       ? `<div class="coin-pill">🪙 ${fmtTableChips(streetBet, session.bb)}</div>`
@@ -3026,25 +3063,30 @@ function renderTableView() {
         }
       }
     }
+      syncSeatSwapUI();
   }
 
   const livePlayerMap = new Map(engine ? engine.players.map(p => [p.playerId, p]) : []);
   document.getElementById("live-standings-body").innerHTML = session.seats.map(s => {
     const engP = livePlayerMap.get(s.playerId);
     const cur = engP ? engP.stack : (stacks[s.playerId] || 0);
-    const net = cur - (invested[s.playerId] || 0);
+    const out = cashedOut[s.playerId] || 0;
+    const inv = invested[s.playerId] || 0;
+    const net = cur + out - inv;
+    const stackLabel = cur === 0 && out > 0
+      ? `0 <small style="color:var(--text-muted);font-weight:500;">(out)</small>`
+      : `${cur}`;
     return `
       <tr>
         <td><strong>${s.name}</strong></td>
-        <td class="num">${cur}</td>
+        <td class="num" title="Investiert: ${inv}${out > 0 ? ` · Ausgezahlt: ${out}` : ""}">${stackLabel}</td>
         <td class="num ${net >= 0 ? "pos" : "neg"}">${net >= 0 ? "+" + net : net}</td>
       </tr>
     `;
   }).join("");
+
+  syncSeatSwapUI();
 }
-
-
-
 
 async function finalizeCompletedHand(session, engine, potSelectionsList) {
   engine.verifyChipConservation();
@@ -3426,6 +3468,7 @@ function renderEquityChart(sessions, statsList) {
     .sort((a, b) => (a.startedAt || a.createdAt || 0) - (b.startedAt || b.createdAt || 0))
     .flatMap(s => s.hands || []);
 
+
   sessions.forEach(s => (s.hands || []).forEach(h => allHands.push(h)));
 
   if (allHands.length === 0 || statsList.length === 0) return;
@@ -3692,7 +3735,14 @@ function replayAndValidateSession(session) {
 async function exportAllData() {
   const selectedId = document.getElementById("export-session-select")?.value || "all";
   const { isSingle, sessionTitle, payload } = buildExportPayload(selectedId);
-  
+
+  if (!isSingle) {
+    AppState.lastExportAt = Date.now();
+    await persistState();
+    syncBackupStatusDot();
+  }
+
+
   const slug = sessionTitle
     .toLowerCase()
     .replace(/[^a-z0-9äöüß]+/gi, "-")
@@ -4326,12 +4376,20 @@ function bindEvents() {
     const gameState = getSessionGameState(session);
     const isStud = isStudVariant(gameState.activeGame);
 
-    document.getElementById("label-edit-stakes-sb").textContent = isStud ? "Ante (Stud)" : "Small Blind (SB)";
-    document.getElementById("label-edit-stakes-bb").textContent = isStud ? "Bring-In (Stud)" : "Big Blind (BB)";
-    document.getElementById("edit-stakes-sb").value = session.sb;
-    document.getElementById("edit-stakes-bb").value = session.bb;
-    document.getElementById("edit-stakes-ante").value = Number(session.ante) || 0;
-    document.getElementById("edit-stakes-ante").disabled = isStud;
+    const sbLabel = document.getElementById("label-edit-stakes-sb");
+    const bbLabel = document.getElementById("label-edit-stakes-bb");
+    const sbInput = document.getElementById("edit-stakes-sb");
+    const bbInput = document.getElementById("edit-stakes-bb");
+    const anteInput = document.getElementById("edit-stakes-ante");
+
+    if (sbLabel) sbLabel.textContent = isStud ? "Ante (Stud)" : "Small Blind (SB)";
+    if (bbLabel) bbLabel.textContent = isStud ? "Bring-In (Stud)" : "Big Blind (BB)";
+    if (sbInput) sbInput.value = session.sb;
+    if (bbInput) bbInput.value = session.bb;
+    if (anteInput) {
+      anteInput.value = Number(session.ante) || 0;
+      anteInput.disabled = isStud;
+    }
 
     document.getElementById("modal-edit-stakes")?.classList.remove("hidden");
   };
@@ -4339,6 +4397,22 @@ function bindEvents() {
   const closeEditStakesModal = () => {
     document.getElementById("modal-edit-stakes")?.classList.add("hidden");
   };
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+
+    const viewHome = document.getElementById("view-home");
+    if (!viewHome || viewHome.classList.contains("hidden")) return;
+
+    const openModal = document.querySelector(".modal-backdrop:not(.hidden)");
+    if (openModal) return;
+
+    const tag = e.target?.tagName;
+    if (tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA") return;
+
+    e.preventDefault();
+    document.getElementById("btn-add-seat-draft")?.click();
+  });
 
   document.getElementById("top-stakes-ticker")?.addEventListener("click", (e) => {
     if (e.target.closest("#btn-open-edit-stakes")) {
@@ -4353,17 +4427,19 @@ function bindEvents() {
   document.getElementById("stakes-quick-presets")?.addEventListener("click", (e) => {
     const presetBtn = e.target.closest("[data-preset-sb]");
     if (presetBtn) {
-      document.getElementById("edit-stakes-sb").value = presetBtn.dataset.presetSb;
-      document.getElementById("edit-stakes-bb").value = presetBtn.dataset.presetBb;
+      const sbEl = document.getElementById("edit-stakes-sb");
+      const bbEl = document.getElementById("edit-stakes-bb");
+      if (sbEl) sbEl.value = presetBtn.dataset.presetSb;
+      if (bbEl) bbEl.value = presetBtn.dataset.presetBb;
       return;
     }
     if (e.target.closest("[data-double-stakes]")) {
       const sbEl = document.getElementById("edit-stakes-sb");
       const bbEl = document.getElementById("edit-stakes-bb");
       const anteEl = document.getElementById("edit-stakes-ante");
-      sbEl.value = Math.max(1, (Number(sbEl.value) || 5) * 2);
-      bbEl.value = Math.max(1, (Number(bbEl.value) || 10) * 2);
-      if (!anteEl.disabled && Number(anteEl.value) > 0) {
+      if (sbEl) sbEl.value = Math.max(1, (Number(sbEl.value) || 5) * 2);
+      if (bbEl) bbEl.value = Math.max(1, (Number(bbEl.value) || 10) * 2);
+      if (anteEl && !anteEl.disabled && Number(anteEl.value) > 0) {
         anteEl.value = Number(anteEl.value) * 2;
       }
     }
@@ -4443,43 +4519,6 @@ function bindEvents() {
         resizerProtocol.setAttribute("aria-valuetext", `${currentHeightProtocol} Pixel Session-Bilanz`);
       }
     }
-
-    const exportSelect = document.getElementById("export-session-select");
-    exportSelect?.addEventListener("change", updateExportScopeUI);
-
-    const dropzone = document.getElementById("backup-dropzone");
-    const importInput = document.getElementById("input-import-file");
-    const importFilePill = document.getElementById("import-file-name");
-
-    importInput?.addEventListener("change", () => {
-      const file = importInput.files?.[0];
-      if (importFilePill) importFilePill.textContent = file ? file.name : "Keine Datei gewählt";
-      dropzone?.classList.toggle("has-file", Boolean(file));
-    });
-
-    ["dragenter", "dragover"].forEach(evt => {
-      dropzone?.addEventListener(evt, e => {
-        e.preventDefault();
-        dropzone.classList.add("is-dragover");
-      });
-    });
-
-    dropzone?.addEventListener("dragleave", e => {
-      if (!dropzone.contains(e.relatedTarget)) {
-        dropzone.classList.remove("is-dragover");
-      }
-    });
-
-    dropzone?.addEventListener("drop", e => {
-      e.preventDefault();
-      dropzone.classList.remove("is-dragover");
-      const files = e.dataTransfer?.files;
-      if (files && files.length > 0 && importInput) {
-        importInput.files = files;
-        importInput.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    });
-
   };
 
   window.applyLayoutResizers = applyLayoutResizers;
@@ -4660,8 +4699,42 @@ function bindEvents() {
     document.getElementById("modal-backup")?.classList.add("hidden");
   });
   document.getElementById("btn-download-export")?.addEventListener("click", exportAllData);
-  document.getElementById("input-import-file")?.addEventListener("change", (e) => {
-    if (e.target.files[0]) importAndMergeData(e.target.files[0]);
+
+  const exportSelect = document.getElementById("export-session-select");
+  exportSelect?.addEventListener("change", updateExportScopeUI);
+
+  const dropzone = document.getElementById("backup-dropzone");
+  const importInput = document.getElementById("input-import-file");
+  const importFilePill = document.getElementById("import-file-name");
+
+  importInput?.addEventListener("change", () => {
+    const file = importInput.files?.[0];
+    if (importFilePill) importFilePill.textContent = file ? file.name : "Keine Datei gewählt";
+    dropzone?.classList.toggle("has-file", Boolean(file));
+    if (file) importAndMergeData(file);
+  });
+
+  ["dragenter", "dragover"].forEach(evt => {
+    dropzone?.addEventListener(evt, e => {
+      e.preventDefault();
+      dropzone.classList.add("is-dragover");
+    });
+  });
+
+  dropzone?.addEventListener("dragleave", e => {
+    if (!dropzone.contains(e.relatedTarget)) {
+      dropzone.classList.remove("is-dragover");
+    }
+  });
+
+  dropzone?.addEventListener("drop", e => {
+    e.preventDefault();
+    dropzone.classList.remove("is-dragover");
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0 && importInput) {
+      importInput.files = files;
+      importInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
   });
 
   document.getElementById("btn-add-seat-draft")?.addEventListener("click", () => {
@@ -4799,6 +4872,7 @@ function bindEvents() {
     if (e.target.closest("[data-dealer-guard]")) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
+      e.stopPropagation();
       triggerDealHand();
     }
   });
@@ -4900,7 +4974,6 @@ function bindEvents() {
     raiseLabel.innerHTML = formatActionBtnHtml(preview, label);
   });
 
-
   raiseInput?.addEventListener("change", commitRaiseInputValue);
   raiseInput?.addEventListener("blur", commitRaiseInputValue);
 
@@ -4943,7 +5016,6 @@ function bindEvents() {
       holdBar.style.width = "";
     }
   }
-
 
   function startRaiseHold(source) {
     if (!raiseBtn || raiseBtn.disabled || raiseDownAt) return;
@@ -5059,7 +5131,6 @@ function bindEvents() {
     }
   };
 
-
   document.getElementById("stud-seat-numpad")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-stud-seat]");
     if (!btn || btn.disabled) return;
@@ -5148,7 +5219,6 @@ function bindEvents() {
       }, Math.max(0, HOLD_ALLIN_MS - HOLD_START_DELAY_MS));
     }, HOLD_START_DELAY_MS);
   }
-
 
   function releaseStudRaiseHold(source) {
     if (!studRaiseDownAt && !studDidTriggerAllIn) return;
@@ -5267,7 +5337,10 @@ function bindEvents() {
     }
   }, { passive: false });
 
-  document.getElementById("btn-confirm-showdown")?.addEventListener("click", () => {
+  document.getElementById("btn-confirm-showdown")?.addEventListener("click", async (e) => {
+    const confirmBtn = e.currentTarget;
+    if (confirmBtn?.disabled) return;
+
     const engine = AppState.liveEngine;
     const session = AppState.sessions[AppState.activeSessionId];
     if (!engine || !session) return;
@@ -5294,11 +5367,14 @@ function bindEvents() {
       }
     }
 
+    if (confirmBtn) confirmBtn.disabled = true;
     try {
       engine.settleShowdown(selectionsList, gameVariant);
-      finalizeCompletedHand(session, engine, selectionsList);
+      await finalizeCompletedHand(session, engine, selectionsList);
     } catch (err) {
       showToast(err.message, true);
+    } finally {
+      if (confirmBtn) confirmBtn.disabled = false;
     }
   });
 
@@ -5321,32 +5397,256 @@ function bindEvents() {
     }
   });
 
+  const rebuyModalEl = document.getElementById("modal-rebuy");
+  let activeRebuyTab = "rebuy";
+
+  const setRebuyModalTab = (tabName) => {
+    activeRebuyTab = tabName;
+    rebuyModalEl?.querySelectorAll("[data-rebuy-tab]").forEach(btn => {
+      const isActive = btn.dataset.rebuyTab === tabName;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+    });
+    rebuyModalEl?.querySelectorAll("[data-rebuy-panel]").forEach(panel => {
+      panel.classList.toggle("hidden", panel.dataset.rebuyPanel !== tabName);
+    });
+  };
+
+  const getCashoutMode = () =>
+    rebuyModalEl?.querySelector('input[name="cashout-mode"]:checked')?.value || "full";
+
+  const formatSigned = (val) => (val >= 0 ? `+${val}` : `${val}`);
+
+  const updateCashoutPreview = () => {
+    const session = AppState.sessions[AppState.activeSessionId];
+    const sel = document.getElementById("cashout-player-select");
+    const amtInput = document.getElementById("cashout-amount");
+    const preview = document.getElementById("cashout-preview");
+    const applyBtn = document.getElementById("btn-apply-cashout");
+    if (!session || !sel || !amtInput || !preview) return;
+
+    const { stacks, invested, cashedOut } = computeSessionStacks(session);
+    const pid = sel.value;
+    const cur = stacks[pid] || 0;
+    const inv = invested[pid] || 0;
+    const prevOut = cashedOut[pid] || 0;
+    const mode = getCashoutMode();
+
+    amtInput.readOnly = mode === "full";
+    if (mode === "full") {
+      amtInput.value = cur > 0 ? String(cur) : "";
+    }
+
+    const amount = Number(amtInput.value);
+    const valid = cur > 0 && Number.isInteger(amount) && amount > 0 && amount <= cur;
+    if (applyBtn) applyBtn.disabled = !valid;
+
+    const net = cur + prevOut - inv;
+    if (cur <= 0) {
+      preview.innerHTML = `Dieser Spieler hat aktuell <strong>0 Chips</strong> am Tisch (Buy-In: ${inv}, bereits ausgezahlt: ${prevOut}).`;
+      return;
+    }
+
+    const afterStack = valid ? cur - amount : cur;
+    const afterOut = valid ? prevOut + amount : prevOut;
+    let html = `
+      <div>Stack: <strong>${cur}</strong> → <strong>${afterStack}</strong> · Buy-In: <strong>${inv}</strong></div>
+      <div>Ausgezahlt: <strong>${prevOut}</strong> → <strong>${afterOut}</strong> · Netto: <strong class="${net >= 0 ? "pos" : "neg"}">${formatSigned(net)}</strong></div>
+    `;
+    if (amtInput.value.trim() !== "" && !valid) {
+      html += `<div class="modal-preview-error">Bitte eine ganze Zahl zwischen 1 und ${cur} eingeben.</div>`;
+    } else if (mode === "full") {
+      html += `<div style="margin-top:3px;">Spieler bleibt für Statistik & Verlaufsdaten in der Session, wird aber bei neuen Händen übersprungen.</div>`;
+    }
+    preview.innerHTML = html;
+  };
+
+  const renderBountyPayersList = () => {
+    const session = AppState.sessions[AppState.activeSessionId];
+    const winnerId = document.getElementById("bounty-winner-select")?.value;
+    const container = document.getElementById("bounty-payers-list");
+    if (!session || !container) return;
+
+    const { stacks } = computeSessionStacks(session);
+    container.innerHTML = "";
+
+    session.seats.forEach(s => {
+      if (s.playerId === winnerId) return;
+      const stack = stacks[s.playerId] || 0;
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = s.playerId;
+      cb.checked = stack > 0;
+      cb.disabled = stack <= 0;
+      cb.dataset.bountyPayer = "1";
+
+      const span = document.createElement("span");
+      span.textContent = `${s.name} (${stack})`;
+      if (stack <= 0) {
+        label.style.opacity = "0.45";
+        label.style.cursor = "not-allowed";
+      }
+
+      label.appendChild(cb);
+      label.appendChild(span);
+      container.appendChild(label);
+    });
+  };
+
+  const updateBountyPreview = () => {
+    const session = AppState.sessions[AppState.activeSessionId];
+    const winnerId = document.getElementById("bounty-winner-select")?.value;
+    const size = Number(document.getElementById("bounty-amount")?.value);
+    const capShort = Boolean(document.getElementById("bounty-cap-shortstack")?.checked);
+    const preview = document.getElementById("bounty-preview");
+    const applyBtn = document.getElementById("btn-apply-bounty-27o");
+    if (!session || !preview) return;
+
+    const { stacks } = computeSessionStacks(session);
+    const winner = session.seats.find(s => s.playerId === winnerId);
+    const payerIds = Array.from(document.querySelectorAll('#bounty-payers-list input[data-bounty-payer]:checked'))
+      .map(el => el.value);
+
+    if (!winner) {
+      preview.textContent = "Kein Gewinner ausgewählt.";
+      if (applyBtn) applyBtn.disabled = true;
+      return;
+    }
+
+    if (!Number.isInteger(size) || size <= 0) {
+      preview.innerHTML = `<div class="modal-preview-error">Bitte eine gültige Prämiengröße (ganze Zahl > 0) eingeben.</div>`;
+      if (applyBtn) applyBtn.disabled = true;
+      return;
+    }
+
+    const shortStacks = [];
+    let totalWon = 0;
+    const details = [];
+
+    payerIds.forEach(pid => {
+      const seat = session.seats.find(s => s.playerId === pid);
+      if (!seat) return;
+      const pStack = stacks[pid] || 0;
+      if (pStack < size) {
+        shortStacks.push(`${seat.name} (${pStack})`);
+      }
+      const paid = capShort ? Math.min(pStack, size) : size;
+      if (paid > 0) {
+        totalWon += paid;
+        details.push(`${seat.name} −${paid}`);
+      }
+    });
+
+    const blockedByShort = !capShort && shortStacks.length > 0;
+    const canApply = payerIds.length > 0 && totalWon > 0 && !blockedByShort;
+    if (applyBtn) applyBtn.disabled = !canApply;
+
+    const winnerStack = stacks[winner.playerId] || 0;
+    let html = `
+      <div>Gewinner <strong>${winner.name}</strong>: <strong class="pos">+${totalWon}</strong> (${winnerStack} → ${winnerStack + totalWon})</div>
+      <div>${details.length > 0 ? details.join(" · ") : "Keine zahlenden Spieler gewählt."}</div>
+    `;
+    if (blockedByShort) {
+      html += `<div class="modal-preview-error">Nicht genug Chips bei: ${shortStacks.join(", ")}. Deckelung aktivieren oder erst nachkaufen.</div>`;
+    } else if (shortStacks.length > 0) {
+      html += `<div class="modal-preview-warn">Short-Stack gedeckelt bei: ${shortStacks.join(", ")}.</div>`;
+    }
+    preview.innerHTML = html;
+  };
+
+  const refreshRebuyModalData = ({ initBountyDefault = false } = {}) => {
+    const session = AppState.sessions[AppState.activeSessionId];
+    if (!session) return;
+    const { stacks } = computeSessionStacks(session);
+
+    // Tab 1: Rebuy
+    const rebuySel = document.getElementById("rebuy-player-select");
+    if (rebuySel) {
+      const prev = rebuySel.value;
+      rebuySel.innerHTML = "";
+      session.seats.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s.playerId;
+        opt.textContent = s.name;
+        rebuySel.appendChild(opt);
+      });
+      if (prev && session.seats.some(s => s.playerId === prev)) rebuySel.value = prev;
+    }
+
+    // Tab 3: Auszahlen
+    const cashoutSel = document.getElementById("cashout-player-select");
+    if (cashoutSel) {
+      const prev = cashoutSel.value;
+      cashoutSel.innerHTML = "";
+      session.seats.forEach(s => {
+        const cur = stacks[s.playerId] || 0;
+        const opt = document.createElement("option");
+        opt.value = s.playerId;
+        opt.textContent = `${s.name} (Stack: ${cur})`;
+        cashoutSel.appendChild(opt);
+      });
+      if (prev && session.seats.some(s => s.playerId === prev)) {
+        cashoutSel.value = prev;
+      } else {
+        const firstWithChips = session.seats.find(s => (stacks[s.playerId] || 0) > 0);
+        if (firstWithChips) cashoutSel.value = firstWithChips.playerId;
+      }
+      updateCashoutPreview();
+    }
+
+    // Tab 4: 27o-Prämie
+    const bountySel = document.getElementById("bounty-winner-select");
+    const bountyAmt = document.getElementById("bounty-amount");
+    if (bountySel) {
+      const prevWinner = bountySel.value;
+      bountySel.innerHTML = "";
+      session.seats.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s.playerId;
+        opt.textContent = `${s.name} (Stack: ${stacks[s.playerId] || 0})`;
+        bountySel.appendChild(opt);
+      });
+      if (prevWinner && session.seats.some(s => s.playerId === prevWinner)) {
+        bountySel.value = prevWinner;
+      }
+    }
+    if (bountyAmt && (initBountyDefault || !bountyAmt.value)) {
+      bountyAmt.value = String(AppState.lastBounty27oAmount || session.bb * 2);
+    }
+    renderBountyPayersList();
+    updateBountyPreview();
+  };
+
+  rebuyModalEl?.querySelectorAll("[data-rebuy-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      setRebuyModalTab(btn.dataset.rebuyTab);
+      if (btn.dataset.rebuyTab === "cashout") updateCashoutPreview();
+      if (btn.dataset.rebuyTab === "bounty") updateBountyPreview();
+    });
+  });
+
   document.getElementById("btn-open-rebuy")?.addEventListener("click", () => {
     if (AppState.liveEngine) {
       return showToast("Bitte zuerst die laufende Hand beenden.", true);
     }
     const session = AppState.sessions[AppState.activeSessionId];
-    const sel = document.getElementById("rebuy-player-select");
-    if (!session || !sel) return;
-    sel.innerHTML = "";
-    session.seats.forEach(s => {
-      const opt = document.createElement("option");
-      opt.value = s.playerId;
-      opt.textContent = s.name;
-      sel.appendChild(opt);
-    });
-    document.getElementById("modal-rebuy")?.classList.remove("hidden");
+    if (!session) return;
+    setRebuyModalTab(activeRebuyTab || "rebuy");
+    refreshRebuyModalData({ initBountyDefault: true });
+    rebuyModalEl?.classList.remove("hidden");
   });
 
   document.getElementById("btn-close-rebuy")?.addEventListener("click", () => {
-    document.getElementById("modal-rebuy")?.classList.add("hidden");
+    rebuyModalEl?.classList.add("hidden");
   });
 
+  // Tab 1: Rebuy / Entnahme
   document.getElementById("btn-apply-rebuy")?.addEventListener("click", async () => {
     const session = AppState.sessions[AppState.activeSessionId];
     const playerId = document.getElementById("rebuy-player-select")?.value;
     const amount = Number(document.getElementById("rebuy-amount")?.value);
-    if (!session || !playerId || !amount || isNaN(amount)) return showToast("Ungültiger Betrag.", true);
+    if (!session || !playerId || !amount || Number.isNaN(amount)) return showToast("Ungültiger Betrag.", true);
 
     session.adjustments.push({
       id: uuid(),
@@ -5359,8 +5659,10 @@ function bindEvents() {
     await persistState();
     showToast(`Buchung (${amount > 0 ? "+" + amount : amount}) gespeichert.`);
     renderTableView();
+    refreshRebuyModalData();
   });
 
+  // Tab 2: Nachzügler setzen
   document.getElementById("btn-add-late-player")?.addEventListener("click", async () => {
     if (AppState.liveEngine) {
       return showToast("Bitte zuerst die laufende Hand beenden.", true);
@@ -5395,6 +5697,154 @@ function bindEvents() {
     await persistState();
     showToast(`${player.name} auf Sitz ${nextSeat} gesetzt.`);
     renderTableView();
+    refreshRebuyModalData();
+  });
+
+  // Tab 3: Auszahlen
+  document.getElementById("cashout-player-select")?.addEventListener("change", updateCashoutPreview);
+  document.getElementById("cashout-amount")?.addEventListener("input", updateCashoutPreview);
+  rebuyModalEl?.querySelectorAll('input[name="cashout-mode"]').forEach(radio => {
+    radio.addEventListener("change", () => {
+      if (getCashoutMode() === "partial") {
+        const amtInput = document.getElementById("cashout-amount");
+        if (amtInput) {
+          amtInput.readOnly = false;
+          amtInput.focus();
+          amtInput.select();
+        }
+      }
+      updateCashoutPreview();
+    });
+  });
+
+  document.getElementById("btn-apply-cashout")?.addEventListener("click", async () => {
+    if (AppState.liveEngine) {
+      return showToast("Bitte zuerst die laufende Hand beenden.", true);
+    }
+    const session = AppState.sessions[AppState.activeSessionId];
+    const playerId = document.getElementById("cashout-player-select")?.value;
+    if (!session || !playerId) return;
+
+    const seat = session.seats.find(s => s.playerId === playerId);
+    const { stacks } = computeSessionStacks(session);
+    const currentStack = stacks[playerId] || 0;
+    const mode = getCashoutMode();
+    const amount = mode === "full"
+      ? currentStack
+      : Number(document.getElementById("cashout-amount")?.value);
+
+    if (currentStack <= 0) {
+      return showToast("Dieser Spieler hat keine Chips zum Auszahlen.", true);
+    }
+    if (!Number.isInteger(amount) || amount <= 0 || amount > currentStack) {
+      return showToast(`Ungültiger Betrag (1 bis ${currentStack}).`, true);
+    }
+
+    const now = Date.now();
+    session.adjustments.push({
+      id: uuid(),
+      playerId,
+      amount: -amount,
+      isBuyIn: false,
+      type: "cashout",
+      timestamp: now
+    });
+    session.updatedAt = now;
+    await persistState();
+    showToast(
+      `${seat?.name || "Spieler"} ausgezahlt: ${amount}${amount === currentStack ? " (Tisch verlassen)" : ""}`
+    );
+    renderTableView();
+    refreshRebuyModalData();
+  });
+
+  // Tab 4: 27o-Prämie auszahlen
+  document.getElementById("bounty-winner-select")?.addEventListener("change", () => {
+    renderBountyPayersList();
+    updateBountyPreview();
+  });
+  document.getElementById("bounty-amount")?.addEventListener("input", updateBountyPreview);
+  document.getElementById("bounty-cap-shortstack")?.addEventListener("change", updateBountyPreview);
+  document.getElementById("bounty-payers-list")?.addEventListener("change", updateBountyPreview);
+
+  document.getElementById("btn-apply-bounty-27o")?.addEventListener("click", async () => {
+    if (AppState.liveEngine) {
+      return showToast("Bitte zuerst die laufende Hand beenden.", true);
+    }
+    const session = AppState.sessions[AppState.activeSessionId];
+    const winnerId = document.getElementById("bounty-winner-select")?.value;
+    const size = Number(document.getElementById("bounty-amount")?.value);
+    const capShort = Boolean(document.getElementById("bounty-cap-shortstack")?.checked);
+    if (!session || !winnerId) return;
+
+    const winner = session.seats.find(s => s.playerId === winnerId);
+    if (!winner) return showToast("Ungültiger Gewinner.", true);
+    if (!Number.isInteger(size) || size <= 0) {
+      return showToast("Ungültige Prämiengröße.", true);
+    }
+
+    const payerIds = Array.from(document.querySelectorAll('#bounty-payers-list input[data-bounty-payer]:checked'))
+      .map(el => el.value)
+      .filter(pid => pid !== winnerId);
+
+    if (payerIds.length === 0) {
+      return showToast("Bitte mindestens einen zahlenden Spieler wählen.", true);
+    }
+
+    const { stacks } = computeSessionStacks(session);
+    const transfers = [];
+    let totalWon = 0;
+    let cappedCount = 0;
+
+    for (const pid of payerIds) {
+      const seat = session.seats.find(s => s.playerId === pid);
+      if (!seat) continue;
+      const pStack = stacks[pid] || 0;
+      if (pStack < size && !capShort) {
+        return showToast(`${seat.name} hat nur ${pStack} Chips (benötigt ${size}).`, true);
+      }
+      const paid = Math.min(pStack, size);
+      if (paid <= 0) continue;
+      if (paid < size) cappedCount++;
+      transfers.push({ playerId: pid, paid });
+      totalWon += paid;
+    }
+
+    if (totalWon <= 0) {
+      return showToast("Kein Zahler hat verfügbare Chips.", true);
+    }
+
+    const now = Date.now();
+    const bountyId = uuid();
+    transfers.forEach(t => {
+      session.adjustments.push({
+        id: uuid(),
+        playerId: t.playerId,
+        amount: -t.paid,
+        isBuyIn: false,
+        type: "bounty_27o",
+        bountyId,
+        timestamp: now
+      });
+    });
+    session.adjustments.push({
+      id: uuid(),
+      playerId: winnerId,
+      amount: totalWon,
+      isBuyIn: false,
+      type: "bounty_27o",
+      bountyId,
+      timestamp: now
+    });
+
+    AppState.lastBounty27oAmount = size;
+    session.updatedAt = now;
+    await persistState();
+    showToast(
+      `27o-Prämie: ${winner.name} +${totalWon} (${transfers.length} Zahler${cappedCount > 0 ? `, ${cappedCount}× gedeckelt` : ""})`
+    );
+    renderTableView();
+    refreshRebuyModalData();
   });
 
   document.getElementById("btn-finish-session")?.addEventListener("click", () => {
@@ -5423,7 +5873,8 @@ function bindEvents() {
     auditBody.querySelectorAll(".audit-input").forEach(inp => {
       inp.addEventListener("input", () => {
         const diff = Number(inp.value) - Number(inp.dataset.tracked);
-        const cell = inp.closest("tr").querySelector(".audit-diff");
+        const cell = inp.closest("tr")?.querySelector(".audit-diff");
+        if (!cell) return;
         cell.textContent = diff >= 0 ? `+${diff}` : `${diff}`;
         cell.className = "num audit-diff " + (diff === 0 ? "" : diff > 0 ? "pos" : "neg");
       });
@@ -5439,9 +5890,9 @@ function bindEvents() {
   document.getElementById("btn-confirm-finish")?.addEventListener("click", async () => {
     const session = AppState.sessions[AppState.activeSessionId];
     if (!session) return;
-    document.querySelectorAll(".audit-input").forEach(inp => {
+    document.querySelectorAll("#finish-audit-body .audit-input").forEach(inp => {
       const diff = Number(inp.value) - Number(inp.dataset.tracked);
-      if (diff !== 0) {
+      if (Number.isFinite(diff) && diff !== 0) {
         session.adjustments.push({
           id: uuid(),
           playerId: inp.dataset.pid,
@@ -5517,7 +5968,9 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    const isRaiseInput = e.target?.id === "input-raise-to";
+    const tag = e.target?.tagName;
+    if (!isRaiseInput && (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA")) return;
     if (document.getElementById("view-table")?.classList.contains("hidden")) return;
 
     const anyModalOpen = Array.from(document.querySelectorAll(".modal-backdrop"))
@@ -5525,6 +5978,27 @@ function bindEvents() {
     if (anyModalOpen) return;
 
     const key = e.key.toLowerCase();
+    const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+
+    if (isRaiseInput) {
+      if (e.code === "Space" || e.key === " ") {
+        e.preventDefault();
+        return;
+      }
+      if (!hasModifier && (key === "f" || key === "c")) {
+        e.preventDefault();
+        if (
+          AppState.liveEngine &&
+          AppState.liveEngine.street !== "showdown" &&
+          AppState.liveEngine.mode !== "stud"
+        ) {
+          e.target.blur();
+          if (key === "f") document.getElementById("btn-act-fold")?.click();
+          if (key === "c") document.getElementById("btn-act-call")?.click();
+        }
+      }
+      return;
+    }
 
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === "z") {
       e.preventDefault();
@@ -5543,10 +6017,22 @@ function bindEvents() {
       return;
     }
 
+    if (hasModifier) return;
+
     if (e.code === "Space" || e.key === " ") {
       e.preventDefault();
       if (!AppState.liveEngine) {
         triggerDealHand();
+      } else if (
+        AppState.liveEngine.street !== "showdown" &&
+        AppState.liveEngine.mode !== "stud"
+      ) {
+        const inp = document.getElementById("input-raise-to");
+        const canRaise = Boolean(AppState.liveEngine.getLegalActions()?.canRaise);
+        if (inp && !inp.disabled && canRaise) {
+          inp.focus();
+          inp.select();
+        }
       }
       return;
     }
@@ -5595,6 +6081,8 @@ function bindEvents() {
     }
   });
 
+  bindSeatSwapEvents();
+
   document.addEventListener("keyup", (e) => {
     if (e.key.toLowerCase() === "r") {
       if (studHoldSource === "key") {
@@ -5605,6 +6093,108 @@ function bindEvents() {
         releaseRaiseHold("key");
       }
     }
+  });
+}
+
+let seatSwapMode = false;
+let draggedSwapPlayerId = null;
+let selectedSwapPlayerId = null;
+
+function syncSeatSwapUI() {
+  const locked = Boolean(AppState.liveEngine);
+  if (locked && seatSwapMode) {
+    seatSwapMode = false;
+    selectedSwapPlayerId = null;
+    draggedSwapPlayerId = null;
+  }
+
+  const btn = document.getElementById("btn-toggle-seat-swap");
+  const tableEl = getPokerTableEl();
+  if (btn) {
+    btn.disabled = locked;
+    btn.classList.toggle("is-active", seatSwapMode);
+    btn.setAttribute("aria-pressed", String(seatSwapMode));
+    const label = locked
+      ? "Sitze tauschen (während einer laufenden Hand gesperrt)"
+      : "Sitze tauschen (Drag & Drop)";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+  if (!tableEl) return;
+
+  tableEl.classList.toggle("seat-swap-active", seatSwapMode);
+  tableEl.querySelectorAll("[data-swap-player-id]").forEach(el => {
+    el.setAttribute("draggable", seatSwapMode ? "true" : "false");
+    el.classList.toggle(
+      "seat-swap-selected",
+      seatSwapMode && el.dataset.swapPlayerId === selectedSwapPlayerId
+    );
+  });
+}
+
+function setSeatSwapMode(enabled) {
+  if (enabled && AppState.liveEngine) {
+    syncSeatSwapUI();
+    return;
+  }
+  seatSwapMode = Boolean(enabled);
+  draggedSwapPlayerId = null;
+  selectedSwapPlayerId = null;
+  clearSeatSwapClasses();
+  syncSeatSwapUI();
+  if (seatSwapMode) {
+    showToast("Sitz-Tausch aktiv: Zwei Sitze ziehen oder nacheinander antippen.");
+  }
+}
+
+async function swapSessionSeats(playerIdA, playerIdB) {
+  if (!playerIdA || !playerIdB || playerIdA === playerIdB) return;
+  if (AppState.liveEngine) {
+    setSeatSwapMode(false);
+    return;
+  }
+
+  const session = AppState.sessions[AppState.activeSessionId];
+  if (!session) return;
+
+  const seatA = session.seats.find(s => s.playerId === playerIdA);
+  const seatB = session.seats.find(s => s.playerId === playerIdB);
+  if (!seatA || !seatB) return;
+
+  const tmpSeat = seatA.seat;
+  seatA.seat = seatB.seat;
+  seatB.seat = tmpSeat;
+
+  // Reihenfolge synchron zu den Sitznummern halten
+  session.seats.sort((a, b) => a.seat - b.seat);
+  session.updatedAt = Date.now();
+  selectedSwapPlayerId = null;
+
+  await persistState();
+  showToast(`Sitze getauscht: ${seatA.name} ⇄ ${seatB.name}`);
+  renderTableView();
+}
+
+function bindSeatSwapEvents() {
+  const toggleBtn = document.getElementById("btn-toggle-seat-swap");
+  const tableEl = getPokerTableEl();
+  if (!toggleBtn || !tableEl) return;
+
+  toggleBtn.addEventListener("click", () => {
+    if (toggleBtn.disabled || AppState.liveEngine) return;
+    setSeatSwapMode(!seatSwapMode);
+  });
+}
+
+function getPokerTableEl() {
+  return document.getElementById("poker-table") || document.querySelector(".poker-table");
+}
+
+function clearSeatSwapClasses() {
+  const tableEl = getPokerTableEl();
+  if (!tableEl) return;
+  tableEl.querySelectorAll("[data-swap-player-id]").forEach(el => {
+    el.classList.remove("seat-swap-dragging", "seat-swap-over", "seat-swap-selected");
   });
 }
 

@@ -170,6 +170,16 @@ nav button.selected {
   color: #052e16;
 }
 
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 /* Banners */
 .banner {
   padding: 10px 20px;
@@ -221,18 +231,6 @@ body:has(#view-table:not(.hidden)) main {
   padding: 14px;
   margin-bottom: 16px;
 }
-
-.cell-protocol>.card:first-child {
-  flex: 0 0 var(--standings-height);
-  min-height: 95px;
-  max-height: calc(100% - 110px);
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
-  /* scrollbar-gutter: stable; — nur aktivieren, wenn die rechten Ecken dort sauber gerundet bleiben */
-}
-
 
 .grid-2 {
   display: grid;
@@ -530,11 +528,21 @@ table {
   font-size: 0.86rem;
 }
 
+/* Empfohlen mit Wrapper-<div> im HTML:
+.table-scroll-wrap {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+} */
+
+/* Falls #saved-sessions-table selbst scrollen soll (ohne Wrapper): */
 #saved-sessions-table {
+  display: block;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
 }
+
 
 th,
 td {
@@ -639,6 +647,7 @@ th.num {
 }
 
 .cell-table {
+  position: relative;
   grid-column: 1;
   grid-row: 1;
   min-width: 0;
@@ -690,6 +699,7 @@ th.num {
   max-height: calc(100% - 110px);
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
 }
 
 .protocol-log-card {
@@ -917,7 +927,104 @@ th.num {
   font-size: 1.5rem;
 }
 
+/* =========================================================================
+   SITZ-TAUSCH (STUHLSYMBOL & DRAG/DROP AM POKERTISCH)
+   ========================================================================= */
+#poker-table,
+.poker-table {
+  position: relative;
+}
 
+#btn-toggle-seat-swap.seat-swap-toggle:hover:not(:disabled) {
+  color: var(--text-main, #f3f4f6);
+  border-color: var(--emerald, #10b981);
+}
+
+#btn-toggle-seat-swap.seat-swap-toggle:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+
+#btn-toggle-seat-swap.seat-swap-toggle {
+  appearance: none;
+  box-sizing: border-box;
+  position: absolute;
+  top: 0px;
+  right: 0px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#btn-toggle-seat-swap.seat-swap-toggle:hover {
+  color: var(--text-main);
+  border-color: var(--emerald);
+  filter: none;
+}
+
+#btn-toggle-seat-swap.seat-swap-toggle:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+#btn-toggle-seat-swap.seat-swap-toggle.is-active {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
+/* Aktiver Tausch-Modus auf den Sitzen */
+.seat-swap-active [data-swap-player-id] {
+  cursor: grab;
+  user-select: none;
+  outline: 1.5px dashed rgba(16, 185, 129, 0.55);
+  outline-offset: 2px;
+  transition: scale 0.12s ease, outline-color 0.12s ease, opacity 0.12s ease;
+}
+
+/* Verhindert versehentliche Klicks/Textmarkierungen auf Kind-Elementen beim Ziehen */
+.seat-swap-active [data-swap-player-id] * {
+  pointer-events: none;
+}
+
+.seat-swap-active [data-swap-player-id]:active {
+  cursor: grabbing;
+}
+
+.seat-swap-active .seat-slot:has(.seat-swap-over),
+.seat-swap-active .seat-slot:has(.seat-swap-selected) {
+  z-index: 6;
+}
+
+.seat-swap-active [data-swap-player-id].seat-swap-dragging {
+  opacity: 0.45;
+  scale: 0.96;
+}
+
+.seat-swap-active [data-swap-player-id].seat-swap-over {
+  outline: 2px solid var(--emerald);
+  scale: 1.05;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+}
+
+.seat-swap-active [data-swap-player-id].seat-swap-selected {
+  outline: 2px solid var(--amber);
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.45);
+}
 
 
 .seat-slot {
@@ -1063,23 +1170,13 @@ th.num {
   backdrop-filter: blur(4px);
 }
 
-.street-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  margin-bottom: 4px;
-  flex-wrap: nowrap;
-}
-
 .street-step {
-  font-size: 0.66rem;
+  font-size: 0.62rem;
   font-weight: 700;
   border-radius: 999px;
   background: rgba(51, 65, 85, 0.75);
   color: #94a3b8;
   white-space: nowrap;
-  font-size: 0.62rem;
   padding: 2px 5px;
   letter-spacing: 0.2px;
 }
@@ -1172,6 +1269,10 @@ th.num {
   color: var(--text-muted);
   white-space: nowrap;
   pointer-events: auto;
+  -webkit-backdrop-filter: blur(4px);
+  /* bzw. blur(6px) bei .top-stakes-ticker */
+  backdrop-filter: blur(4px);
+
 }
 
 .top-stakes-ticker .ticker-item strong {
@@ -1440,10 +1541,9 @@ th.num {
 
 #btn-act-fold,
 #btn-act-stud-fold {
-  padding-top: 30%;
+  padding: 8px 10px;
+  /*   padding-top: 30%; */
 }
-
-
 
 #btn-act-call,
 #btn-act-raise,
@@ -1518,8 +1618,10 @@ th.num {
 }
 
 .btn-raise-full.holding .raise-hold-bar {
+  width: 100%;
   transition: width 0.9s linear;
 }
+
 
 .raise-btn-label {
   position: relative;
@@ -2312,6 +2414,7 @@ th.num {
   max-height: 170px;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
   font-size: 0.8rem;
   background: var(--bg-main);
   border: 1px solid var(--border);
@@ -2319,6 +2422,7 @@ th.num {
   padding: 8px 10px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
+
 
 .hand-log div {
   padding: 2px 0;
@@ -2512,9 +2616,12 @@ svg.line-chart {
     display: none !important;
   }
 
-  .active-hand-deck {
+  .active-hand-deck,
+  .stud-hand-deck,
+  .stud-middle-split {
     grid-template-columns: 1fr;
   }
+
 }
 
 @media (max-width: 600px) {
@@ -2558,18 +2665,17 @@ svg.line-chart {
 
   .broadcast-center-box {
     padding: 8px;
+    -webkit-backdrop-filter: blur(4px);
+    /* bzw. blur(6px) bei .top-stakes-ticker */
+    backdrop-filter: blur(4px);
+
   }
 
   .hero-spotlight {
     padding: 5px 8px;
     min-width: 130px;
   }
-}
-
-/* =========================================================================
-   AUSWERTUNG: HEAD-TO-HEAD MATCHUP & TOP-5-REKORDE
-   ======================================================================== */
-
+} 
 /* =========================================================================
    AUSWERTUNG: MULTI-SESSION DROPDOWN (VARIANTE 2)
    ========================================================================= */
@@ -2968,6 +3074,46 @@ table.h2h-matrix th.h2h-col-head {
   }
 }
 
+.seat-cell-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.seat-order-actions {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.btn-seat-move {
+  width: 18px;
+  height: 13px;
+  padding: 0;
+  font-size: 0.56rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text-muted);
+}
+
+.btn-seat-move:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--emerald);
+  background: var(--bg-elevated);
+}
+
+.btn-seat-move:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+
 /* =========================================================================
    MODAL: BACKUP / IMPORT
    ========================================================================= */
@@ -3236,5 +3382,191 @@ table.h2h-matrix th.h2h-col-head {
 @media (max-width: 540px) {
   #btn-download-export {
     width: 100%;
+  }
+}
+
+/* =========================================================================
+   MODAL: 4-TAB TISCH-BUCHUNGEN (REBUY / SETZEN / AUSZAHLEN / 27o)
+   ========================================================================= */
+.modal.modal-table-actions {
+  max-width: 600px;
+}
+
+.modal-table-actions .card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.modal-table-actions .card-header h3 {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#btn-close-rebuy {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+#btn-close-rebuy:hover {
+  color: var(--text-main);
+  border-color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  filter: none;
+}
+
+#btn-close-rebuy:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
+}
+
+
+
+.modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.modal-tab-btn {
+  padding: 7px 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.modal-tab-btn:hover:not(.active) {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.modal-tab-btn.active {
+  background: var(--bg-elevated);
+  border-color: var(--emerald);
+  color: #6ee7b7;
+}
+
+.modal-tab-btn[data-rebuy-tab="cashout"].active {
+  border-color: var(--red);
+  color: #fca5a5;
+}
+
+.modal-tab-btn[data-rebuy-tab="bounty"].active {
+  border-color: var(--amber);
+  color: #fde68a;
+}
+
+.cashout-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cashout-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.cashout-mode-option input {
+  width: auto;
+  accent-color: var(--red);
+}
+
+.bounty-payers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bounty-shortstack-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bounty-shortstack-toggle input {
+  width: auto;
+  accent-color: var(--amber);
+}
+
+.modal-preview-box {
+  background: var(--bg-main);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.modal-preview-box strong {
+  color: var(--text-main);
+}
+
+.modal-preview-warn {
+  color: #fde68a;
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.modal-preview-error {
+  color: #fca5a5;
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+.btn-amber {
+  background: var(--amber);
+  color: #111827;
+}
+
+@media (max-width: 560px) {
+  .modal-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
