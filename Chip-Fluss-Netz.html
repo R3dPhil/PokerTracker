@@ -1,0 +1,2295 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chip-Fluss-Netz — PokerTrackerDesktop v3 Analyse</title>
+<style>
+  :root {
+    --bg: #0c1118;
+    --surface: #141c26;
+    --surface-2: #192330;
+    --surface-3: #202c3d;
+    --border: #243041;
+    --border-strong: #33435a;
+    --text: #e6edf5;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --gain: #22c55e;
+    --loss: #f43f5e;
+    --amber: #f59e0b;
+    --sky: #38bdf8;
+    --violet: #a78bfa;
+    --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --radius: 10px;
+    --radius-sm: 6px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  .num, .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  button, select, input, textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 6px 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  button:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--border-strong);
+  }
+  button:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+  }
+  button.primary:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.24);
+  }
+  button.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.6);
+    color: #bae6fd;
+  }
+  button.amber {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fcd34d;
+  }
+
+  select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    outline: none;
+    max-width: 100%;
+  }
+  select:focus { border-color: var(--sky); }
+
+  /* Layout */
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  header.topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgba(34,197,94,0.2), rgba(56,189,248,0.2));
+    border: 1px solid rgba(56,189,248,0.38);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .brand .sub {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .actions-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .seg button.active {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .page-btn {
+    padding: 4px 8px;
+    font-size: 12px;
+    min-width: 30px;
+    justify-content: center;
+  }
+
+  /* KPI Bar */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+    padding: 10px 16px;
+    background: #10161f;
+    border-bottom: 1px solid var(--border);
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 11px;
+  }
+  .kpi .k {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+  }
+  .kpi .v {
+    margin-top: 2px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kpi .v.ok { color: var(--gain); }
+  .kpi .v.warn { color: var(--amber); }
+  .kpi .v.err { color: var(--loss); }
+
+  /* Main content */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 16px 24px;
+    min-width: 0;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    background: #161f2b;
+    flex-wrap: wrap;
+  }
+  .panel-head h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-wrap: wrap;
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .leg-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .leg-line {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  .svg-scroll {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(148,163,184,0.06) 1px, transparent 0) 0 0 / 22px 22px,
+      var(--bg);
+  }
+  .svg-scroll svg {
+    display: block;
+    user-select: none;
+  }
+
+  /* Inspector */
+  .inspector-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px;
+    padding: 12px 14px;
+  }
+  .card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+  }
+  .card h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  table.tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.tbl th {
+    text-align: left;
+    color: var(--text-dim);
+    font-weight: 600;
+    font-size: 11px;
+    padding: 5px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  table.tbl td {
+    padding: 5px 6px;
+    border-bottom: 1px solid rgba(36, 48, 65, 0.7);
+    vertical-align: top;
+  }
+  table.tbl tr:last-child td { border-bottom: none; }
+  table.tbl .r { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .pos { color: var(--gain); }
+  .neg { color: var(--loss); }
+  .warn { color: var(--amber); }
+  .sky { color: var(--sky); }
+  .muted { color: var(--text-muted); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+  }
+  .badge.ok { color: #86efac; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.12); }
+  .badge.err { color: #fda4af; border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.12); }
+  .badge.warn { color: #fcd34d; border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.12); }
+  .badge.sky { color: #7dd3fc; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.12); }
+
+  .notice {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-3);
+    margin-bottom: 8px;
+  }
+  .notice.ok { border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.08); color: #bbf7d0; }
+  .notice.warn { border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.09); color: #fde68a; }
+  .notice.err { border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.1); color: #fecdd3; }
+  .notice.info { border-color: rgba(56,189,248,0.35); background: rgba(56,189,248,0.08); color: #bae6fd; }
+
+  .log-list {
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: fixed;
+    z-index: 120;
+    pointer-events: none;
+    display: none;
+    background: rgba(15, 22, 31, 0.96);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    max-width: 290px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  }
+  #tooltip .tt-title { font-weight: 700; margin-bottom: 4px; color: var(--text); }
+  #tooltip .tt-row { display: flex; justify-content: space-between; gap: 14px; color: var(--text-muted); }
+  #tooltip .tt-row span:last-child { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    z-index: 130;
+    display: none;
+    background: #162230;
+    border: 1px solid rgba(34,197,94,0.5);
+    color: #bbf7d0;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(6, 9, 14, 0.76);
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 720px;
+    max-width: 100%;
+    max-height: 88vh;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-head {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .modal-head h3 { margin: 0; font-size: 14px; }
+  .modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .modal-foot {
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  textarea.json-box {
+    width: 100%;
+    min-height: 230px;
+    resize: vertical;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+  textarea.json-box:focus { border-color: var(--sky); }
+
+  /* Drag & Drop Overlay */
+  #dropOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(12, 17, 24, 0.9);
+    border: 3px dashed var(--sky);
+    pointer-events: none;
+  }
+  #dropOverlay.show { display: flex; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Kopfzeile -->
+  <header class="topbar">
+    <div class="top-row">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="5" cy="7" r="3" fill="#22c55e"/>
+            <circle cx="5" cy="17" r="3" fill="#f43f5e"/>
+            <circle cx="19" cy="12" r="3.5" fill="#38bdf8"/>
+            <path d="M8 7 C13 7, 11 12, 15.5 12" stroke="#22c55e" stroke-width="2"/>
+            <path d="M8 17 C13 17, 11 12, 15.5 12" stroke="#f43f5e" stroke-width="2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Chip-Fluss-Netz</h1>
+          <div class="sub">PokerTrackerDesktop v3 · 100 % offline · max. 10 Hände pro Ansicht</div>
+        </div>
+      </div>
+
+      <div class="actions-group">
+        <input type="file" id="fileInput" accept=".json,application/json" class="sr-only">
+        <button id="btnLoadFile" class="primary">JSON-Datei laden</button>
+        <button id="btnPasteJson">JSON einfügen</button>
+        <button id="btnTransitions" style="display:none">Session-Übergänge</button>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="ctrl-group">
+        <span class="ctrl-label">Session</span>
+        <select id="sessionSelect" aria-label="Session auswählen"></select>
+        <div id="pagination" class="ctrl-group" style="margin-left:6px"></div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="seg" role="group" aria-label="Fluss-Modus">
+          <button id="btnModeNet" class="active">Nur Netto</button>
+          <button id="btnModeGross">Brutto (Einsätze → Awards)</button>
+        </div>
+        <button id="btnDimInactive" title="Spieler mit Delta = 0 abschwächen">Inaktive (Δ=0) abschwächen</button>
+        <button id="btnClearPlayer" style="display:none">Filter aufheben</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- KPI-Streifen -->
+  <section class="kpi-strip" aria-label="Kennzahlen">
+    <div class="kpi"><div class="k">Aktive Session</div><div class="v" id="kpiSession">—</div></div>
+    <div class="kpi"><div class="k">Hände im Fenster</div><div class="v num" id="kpiWindow">—</div></div>
+    <div class="kpi"><div class="k">Pot-Volumen (Fenster)</div><div class="v num sky" id="kpiPot">—</div></div>
+    <div class="kpi"><div class="k">Buy-Ins / Adjustments</div><div class="v num warn" id="kpiAdj">—</div></div>
+    <div class="kpi"><div class="k">Buchführungs-Status</div><div class="v" id="kpiStatus">—</div></div>
+  </section>
+
+  <!-- Hauptbereich -->
+  <main class="main">
+    <!-- Netzwerk-Panel -->
+    <section class="panel">
+      <div class="panel-head">
+        <h2 id="networkTitle">Swimlane Chip-Fluss-Netz</h2>
+        <div class="legend">
+          <span class="leg-item"><span class="leg-line" style="background:#22c55e"></span>Gewinn / Zufluss</span>
+          <span class="leg-item"><span class="leg-line" style="background:#f43f5e"></span>Verlust / Einsatz</span>
+          <span class="leg-item"><span class="leg-line" style="background:#f59e0b"></span>Buy-In / Adjustment / Split</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#38bdf8"></span>Ausgewählt</span>
+        </div>
+      </div>
+      <div class="svg-scroll" id="svgScroll">
+        <svg id="networkSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </section>
+
+    <!-- Detail-Inspector -->
+    <section class="panel" id="inspectorPanel">
+      <div class="panel-head">
+        <h2 id="inspectorTitle">Detail-Inspector</h2>
+        <span class="muted" id="inspectorSubtitle">Klick auf eine Hand, einen Pot-Knoten oder einen Spieler-Knoten für Details</span>
+      </div>
+      <div id="inspectorContent"></div>
+    </section>
+  </main>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip"></div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- Paste Modal -->
+<div class="modal-backdrop" id="pasteModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pasteTitle">
+    <div class="modal-head">
+      <h3 id="pasteTitle">JSON einfügen (PokerTrackerDesktop v3 &amp; andere Exporte)</h3>
+      <button id="btnClosePaste">Schließen</button>
+    </div>
+    <div class="modal-body">
+      <div class="muted" style="font-size:12px">
+        Unterstützt <code>PokerTrackerDesktop</code> v3 (<code>players</code>/<code>sessions</code> als Object-Maps), Wrapper-Objekte, Arrays von Sessions sowie einzelne Session-Objekte.
+      </div>
+      <textarea id="jsonTextarea" class="json-box" placeholder='{"app":"PokerTrackerDesktop","version":3,"players":{...},"sessions":{...}}'></textarea>
+      <div id="errorBox" class="notice err" style="display:none;white-space:pre-wrap"></div>
+      <details id="errorDetails" style="display:none;font-size:11.5px">
+        <summary style="cursor:pointer;color:#94a3b8">Struktur-Diagnose &amp; Stacktrace anzeigen</summary>
+        <pre id="errorDetailsPre" class="mono" style="margin:6px 0 0;padding:8px;background:#0c1118;border:1px solid var(--border);border-radius:6px;overflow:auto;max-height:220px"></pre>
+      </details>
+    </div>
+    <div class="modal-foot">
+      <button id="btnCancelPaste">Abbrechen</button>
+      <button id="btnImportPaste" class="primary">Importieren</button>
+    </div>
+  </div>
+</div>
+
+<!-- Session-Übergänge Modal -->
+<div class="modal-backdrop" id="transitionsModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="transTitle" style="width:820px">
+    <div class="modal-head">
+      <h3 id="transTitle">Session-Übergangs-Analyse</h3>
+      <button id="btnCloseTransitions">Schließen</button>
+    </div>
+    <div class="modal-body" id="transitionsBody"></div>
+  </div>
+</div>
+
+<!-- Drag & Drop Overlay -->
+<div id="dropOverlay">
+  <h2 style="margin:0;color:#7dd3fc">JSON-Datei hier ablegen</h2>
+  <div class="muted">100 % lokal im Browser — keine Datenübertragung</div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =====================================================================
+   * 1. STRIKTE HELFER (KEIN .forEach IM GESAMTEN SCRIPT!)
+   * ===================================================================== */
+  function isPlainObject(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+  function toArray(v) {
+    if (Array.isArray(v)) return v;
+    if (isPlainObject(v)) return Object.values(v);
+    return [];
+  }
+  function toEntries(v) {
+    if (Array.isArray(v)) {
+      const out = [];
+      for (let i = 0; i < v.length; i++) out.push([String(i), v[i]]);
+      return out;
+    }
+    if (isPlainObject(v)) return Object.entries(v);
+    return [];
+  }
+  function toNum(v, fallback = 0) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function safeStr(v, fallback = '') {
+    return (v === null || v === undefined) ? fallback : String(v);
+  }
+
+  const MAX_WINDOW = 10;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const PLAYER_COLORS = [
+    '#38bdf8', '#22c55e', '#f59e0b', '#a78bfa',
+    '#f43f5e', '#2dd4bf', '#fb923c', '#84cc16',
+    '#e879f9', '#60a5fa', '#facc15', '#34d399'
+  ];
+
+  /* =====================================================================
+   * 2. VORINSTALLIERTE DATEN
+   *    - Echte Session 1 (Pokerabend 17.12., 2 Hände, exakt v3-Schema)
+   *    - Demo-Session (14 Hände für Pagination 1–10 / 11–14)
+   * ===================================================================== */
+  const BUILTIN_V3_SESSION_1 = {
+    app: 'PokerTrackerDesktop',
+    version: 3,
+    players: {
+      '68e8e172-3e06-466f-a677-d07baadccba9': { id: '68e8e172-3e06-466f-a677-d07baadccba9', name: 'Marc' },
+      '8d5ba24b-c0f8-4a68-abed-7d4b804582b8': { id: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', name: 'Phil' },
+      '829aeb11-2bb7-4b88-806a-3b669c0b429f': { id: '829aeb11-2bb7-4b88-806a-3b669c0b429f', name: 'Basti' },
+      '8a7b71b3-bb79-4124-9791-eaac2571bd01': { id: '8a7b71b3-bb79-4124-9791-eaac2571bd01', name: 'John' },
+      '1f114abd-cd8e-42d8-b892-e3eba7c42ba2': { id: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', name: 'Marius' },
+      '9bb13213-0276-4bf3-b14b-bc5cc018a1a8': { id: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', name: 'Elisa' }
+    },
+    sessions: {
+      'e13abddd-9641-4975-aec4-8f771a7d977d': {
+        id: 'e13abddd-9641-4975-aec4-8f771a7d977d',
+        title: 'Pokerabend 17.12.',
+        sb: 5,
+        bb: 10,
+        ante: 0,
+        status: 'completed',
+        createdAt: 1797532700666,
+        startedAt: 1797532700666,
+        endedAt: 1797533347423,
+        dealerSeat: 1,
+        gameMode: "NL Hold'em (NLH)",
+        seats: [
+          { playerId: '68e8e172-3e06-466f-a677-d07baadccba9', name: 'Marc', seat: 1, initialStack: 1000 },
+          { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', name: 'Phil', seat: 2, initialStack: 1000 },
+          { playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', name: 'Basti', seat: 3, initialStack: 1000 },
+          { playerId: '8a7b71b3-bb79-4124-9791-eaac2571bd01', name: 'John', seat: 4, initialStack: 1000 },
+          { playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', name: 'Marius', seat: 5, initialStack: 1000 },
+          { playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', name: 'Elisa', seat: 6, initialStack: 1000 }
+        ],
+        adjustments: [],
+        hands: [
+          {
+            id: 'd84e249b-1219-4b73-adbb-2d59f8d54946',
+            handNumber: 1,
+            timestamp: 1797533005571,
+            completedAt: 1797533094426,
+            dealerSeat: 5,
+            gameVariant: "NL Hold'em (NLH)",
+            mode: 'standard',
+            ante: 0,
+            smallBet: 30,
+            bigBet: 60,
+            streets: ['preflop', 'flop', 'turn', 'river'],
+            startSeats: [
+              { playerId: '68e8e172-3e06-466f-a677-d07baadccba9', name: 'Marc', seat: 1, stack: 1000 },
+              { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', name: 'Phil', seat: 2, stack: 1000 },
+              { playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', name: 'Basti', seat: 3, stack: 1000 },
+              { playerId: '8a7b71b3-bb79-4124-9791-eaac2571bd01', name: 'John', seat: 4, stack: 1000 },
+              { playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', name: 'Marius', seat: 5, stack: 1000 },
+              { playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', name: 'Elisa', seat: 6, stack: 1000 }
+            ],
+            actions: [
+              { street: 'preflop', playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', type: 'blind', amount: 5, paid: 5, isAllIn: false },
+              { street: 'preflop', playerId: '68e8e172-3e06-466f-a677-d07baadccba9', type: 'blind', amount: 10, paid: 10, isAllIn: false },
+              { street: 'preflop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'raise', amount: 40, paid: 40, isAllIn: false },
+              { street: 'preflop', playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', type: 'raise', amount: 100, paid: 100, isAllIn: false },
+              { street: 'preflop', playerId: '8a7b71b3-bb79-4124-9791-eaac2571bd01', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '68e8e172-3e06-466f-a677-d07baadccba9', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'call', amount: 60, paid: 60, isAllIn: false },
+              { street: 'flop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'raise', amount: 70, paid: 70, isAllIn: false },
+              { street: 'flop', playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', type: 'fold', amount: 0, paid: 0, isAllIn: false }
+            ],
+            uncalledReturns: [
+              { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', amount: 70, street: 'flop' }
+            ],
+            pots: [
+              {
+                potIndex: 0,
+                type: 'main',
+                amount: 215,
+                contributions: { '8d5ba24b-c0f8-4a68-abed-7d4b804582b8': 215 },
+                eligiblePlayers: ['8d5ba24b-c0f8-4a68-abed-7d4b804582b8'],
+                rake: 0,
+                awards: [
+                  { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', amount: 215, share: 'whole/split' }
+                ]
+              }
+            ],
+            showdown: null,
+            showdownWinners: [],
+            deltas: {
+              '68e8e172-3e06-466f-a677-d07baadccba9': -10,
+              '8d5ba24b-c0f8-4a68-abed-7d4b804582b8': 115,
+              '829aeb11-2bb7-4b88-806a-3b669c0b429f': -100,
+              '8a7b71b3-bb79-4124-9791-eaac2571bd01': 0,
+              '1f114abd-cd8e-42d8-b892-e3eba7c42ba2': 0,
+              '9bb13213-0276-4bf3-b14b-bc5cc018a1a8': -5
+            },
+            logs: [
+              'Elisa (SB) setzt 5',
+              'Marc (BB) setzt 10',
+              'Phil: Raise auf 40',
+              'Basti: Raise auf 100',
+              'John: Fold',
+              'Marius: Fold',
+              'Elisa: Fold',
+              'Marc: Fold',
+              'Phil: Call 60',
+              '--- FLOP ---',
+              'Phil: Raise auf 70',
+              'Basti: Fold',
+              '↩ Uncalled Bet (70) zurück an Phil',
+              '🏆 Phil gewinnt 215 (alle anderen haben gefoldet)'
+            ]
+          },
+          {
+            id: '39cdd93d-f3da-4a72-b4a5-4663cb789d26',
+            handNumber: 2,
+            timestamp: 1797533121614,
+            completedAt: 1797533295245,
+            dealerSeat: 6,
+            gameVariant: "NL Hold'em (NLH)",
+            mode: 'standard',
+            ante: 0,
+            smallBet: 30,
+            bigBet: 60,
+            streets: ['preflop', 'flop', 'turn', 'river'],
+            startSeats: [
+              { playerId: '68e8e172-3e06-466f-a677-d07baadccba9', name: 'Marc', seat: 1, stack: 990 },
+              { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', name: 'Phil', seat: 2, stack: 1115 },
+              { playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', name: 'Basti', seat: 3, stack: 900 },
+              { playerId: '8a7b71b3-bb79-4124-9791-eaac2571bd01', name: 'John', seat: 4, stack: 1000 },
+              { playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', name: 'Marius', seat: 5, stack: 1000 },
+              { playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', name: 'Elisa', seat: 6, stack: 995 }
+            ],
+            actions: [
+              { street: 'preflop', playerId: '68e8e172-3e06-466f-a677-d07baadccba9', type: 'blind', amount: 5, paid: 5, isAllIn: false },
+              { street: 'preflop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'blind', amount: 10, paid: 10, isAllIn: false },
+              { street: 'preflop', playerId: '829aeb11-2bb7-4b88-806a-3b669c0b429f', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '8a7b71b3-bb79-4124-9791-eaac2571bd01', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'preflop', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'call', amount: 10, paid: 10, isAllIn: false },
+              { street: 'preflop', playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', type: 'call', amount: 10, paid: 10, isAllIn: false },
+              { street: 'preflop', playerId: '68e8e172-3e06-466f-a677-d07baadccba9', type: 'call', amount: 5, paid: 5, isAllIn: false },
+              { street: 'preflop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'raise', amount: 40, paid: 30, isAllIn: false },
+              { street: 'preflop', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'call', amount: 30, paid: 30, isAllIn: false },
+              { street: 'preflop', playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', type: 'call', amount: 30, paid: 30, isAllIn: false },
+              { street: 'preflop', playerId: '68e8e172-3e06-466f-a677-d07baadccba9', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'flop', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'raise', amount: 125, paid: 125, isAllIn: false },
+              { street: 'flop', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'call', amount: 125, paid: 125, isAllIn: false },
+              { street: 'flop', playerId: '9bb13213-0276-4bf3-b14b-bc5cc018a1a8', type: 'fold', amount: 0, paid: 0, isAllIn: false },
+              { street: 'turn', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'check', amount: 0, paid: 0, isAllIn: false },
+              { street: 'turn', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'check', amount: 0, paid: 0, isAllIn: false },
+              { street: 'river', playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', type: 'raise', amount: 200, paid: 200, isAllIn: false },
+              { street: 'river', playerId: '1f114abd-cd8e-42d8-b892-e3eba7c42ba2', type: 'fold', amount: 0, paid: 0, isAllIn: false }
+            ],
+            uncalledReturns: [
+              { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', amount: 200, street: 'river' }
+            ],
+            pots: [
+              {
+                potIndex: 0,
+                type: 'main',
+                amount: 380,
+                contributions: { '8d5ba24b-c0f8-4a68-abed-7d4b804582b8': 380 },
+                eligiblePlayers: ['8d5ba24b-c0f8-4a68-abed-7d4b804582b8'],
+                rake: 0,
+                awards: [
+                  { playerId: '8d5ba24b-c0f8-4a68-abed-7d4b804582b8', amount: 380, share: 'whole/split' }
+                ]
+              }
+            ],
+            showdown: null,
+            showdownWinners: [],
+            deltas: {
+              '68e8e172-3e06-466f-a677-d07baadccba9': -10,
+              '8d5ba24b-c0f8-4a68-abed-7d4b804582b8': 215,
+              '829aeb11-2bb7-4b88-806a-3b669c0b429f': 0,
+              '8a7b71b3-bb79-4124-9791-eaac2571bd01': 0,
+              '1f114abd-cd8e-42d8-b892-e3eba7c42ba2': -165,
+              '9bb13213-0276-4bf3-b14b-bc5cc018a1a8': -40
+            },
+            logs: [
+              'Marc (SB) setzt 5',
+              'Phil (BB) setzt 10',
+              'Basti: Fold',
+              'John: Fold',
+              'Marius: Call 10',
+              'Elisa: Call 10',
+              'Marc: Call 5',
+              'Phil: Raise auf 40',
+              'Marius: Call 30',
+              'Elisa: Call 30',
+              'Marc: Fold',
+              '--- FLOP ---',
+              'Phil: Raise auf 125',
+              'Marius: Call 125',
+              'Elisa: Fold',
+              '--- TURN ---',
+              'Phil: Check',
+              'Marius: Check',
+              '--- RIVER ---',
+              'Phil: Raise auf 200',
+              'Marius: Fold',
+              '↩ Uncalled Bet (200) zurück an Phil',
+              '🏆 Phil gewinnt 380 (alle anderen haben gefoldet)'
+            ]
+          }
+        ]
+      }
+    }
+  };
+
+  function buildDemoSessionObj() {
+    const names = ['Anna', 'Ben', 'Clara', 'David', 'Eva'];
+    const stacks = { Anna: 1000, Ben: 1000, Clara: 1000, David: 1000, Eva: 1000 };
+    const baseTs = 1797610000000;
+    const hands = [];
+    const adjustments = [];
+
+    const makeSeats = () => {
+      const list = [];
+      for (let i = 0; i < names.length; i++) {
+        list.push({ playerId: names[i], name: names[i], seat: i + 1, stack: stacks[names[i]] });
+      }
+      return list;
+    };
+
+    function addHand(opts) {
+      const nr = hands.length + 1;
+      const startSeats = makeSeats();
+      const deltas = {};
+      for (const n of names) deltas[n] = 0;
+      const paid = {};
+      for (const n of names) paid[n] = 0;
+      for (const a of toArray(opts.actions)) {
+        paid[a.playerId] = (paid[a.playerId] || 0) + toNum(a.paid, 0);
+      }
+      for (const u of toArray(opts.uncalledReturns)) {
+        paid[u.playerId] = (paid[u.playerId] || 0) - toNum(u.amount, 0);
+      }
+      for (const n of names) deltas[n] = -(paid[n] || 0);
+      for (const p of toArray(opts.pots)) {
+        for (const aw of toArray(p.awards)) {
+          deltas[aw.playerId] = (deltas[aw.playerId] || 0) + toNum(aw.amount, 0);
+        }
+      }
+      for (const n of names) stacks[n] += deltas[n];
+
+      hands.push({
+        id: 'demo-hand-' + nr,
+        handNumber: nr,
+        timestamp: baseTs + nr * 90000,
+        completedAt: baseTs + nr * 90000 + 60000,
+        dealerSeat: ((nr - 1) % names.length) + 1,
+        gameVariant: opts.variant || "NL Hold'em (NLH)",
+        mode: 'standard',
+        ante: 0,
+        startSeats,
+        actions: opts.actions || [],
+        uncalledReturns: opts.uncalledReturns || [],
+        pots: opts.pots || [],
+        showdown: opts.showdown || null,
+        showdownWinners: opts.showdownWinners || [],
+        deltas,
+        logs: opts.logs || [`Hand ${nr} abgeschlossen`]
+      });
+    }
+
+    addHand({
+      actions: [
+        { street: 'preflop', playerId: 'Anna', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Clara', type: 'raise', paid: 40 },
+        { street: 'preflop', playerId: 'David', type: 'call', paid: 40 },
+        { street: 'flop', playerId: 'Clara', type: 'raise', paid: 60 },
+        { street: 'flop', playerId: 'David', type: 'fold', paid: 0 }
+      ],
+      uncalledReturns: [{ playerId: 'Clara', amount: 60, street: 'flop' }],
+      pots: [{ potIndex: 0, type: 'main', amount: 95, contributions: { Clara: 95 }, eligiblePlayers: ['Clara'], awards: [{ playerId: 'Clara', amount: 95, share: 'whole/split' }] }]
+    });
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Eva', type: 'raise', paid: 35 },
+        { street: 'preflop', playerId: 'Anna', type: 'call', paid: 35 },
+        { street: 'river', playerId: 'Eva', type: 'raise', paid: 90 },
+        { street: 'river', playerId: 'Anna', type: 'call', paid: 90 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 265, contributions: { Eva: 125, Anna: 125 }, eligiblePlayers: ['Eva', 'Anna'], awards: [{ playerId: 'Eva', amount: 265, share: 'high' }] }]
+    });
+    addHand({
+      actions: [
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Ben', type: 'raise', paid: 120 },
+        { street: 'preflop', playerId: 'Anna', type: 'raise', paid: 40 },
+        { street: 'preflop', playerId: 'Anna', type: 'fold', paid: 0 }
+      ],
+      uncalledReturns: [{ playerId: 'Ben', amount: 80, street: 'preflop' }],
+      pots: [{ potIndex: 0, type: 'main', amount: 95, contributions: { Ben: 95 }, eligiblePlayers: ['Ben'], awards: [{ playerId: 'Ben', amount: 95, share: 'whole/split' }] }]
+    });
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Eva', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'David', type: 'raise', paid: 180 },
+        { street: 'preflop', playerId: 'Eva', type: 'call', paid: 175 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 370, contributions: { David: 185, Eva: 185 }, eligiblePlayers: ['David', 'Eva'], awards: [{ playerId: 'David', amount: 370, share: 'high' }] }]
+    });
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'Eva', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Anna', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Ben', type: 'raise', paid: 320 },
+        { street: 'preflop', playerId: 'Clara', type: 'call', paid: 320 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 655, contributions: { Ben: 320, Clara: 320 }, eligiblePlayers: ['Ben', 'Clara'], awards: [{ playerId: 'Clara', amount: 655, share: 'high' }] }]
+    });
+
+    // Buy-In zwischen Hand 5 und Hand 6
+    adjustments.push({ id: 'demo-adj-1', playerId: 'Ben', amount: 500, isBuyIn: true, timestamp: baseTs + 5 * 90000 + 75000 });
+    stacks.Ben += 500;
+
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'Anna', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Anna', type: 'raise', paid: 100 },
+        { street: 'preflop', playerId: 'Ben', type: 'call', paid: 95 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 210, contributions: { Anna: 105, Ben: 105 }, eligiblePlayers: ['Anna', 'Ben'], awards: [{ playerId: 'Anna', amount: 210, share: 'high' }] }]
+    });
+    addHand({
+      actions: [
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'David', type: 'raise', paid: 50 }
+      ],
+      uncalledReturns: [{ playerId: 'David', amount: 40, street: 'preflop' }],
+      pots: [{ potIndex: 0, type: 'main', amount: 25, contributions: { David: 25 }, eligiblePlayers: ['David'], awards: [{ playerId: 'David', amount: 25, share: 'whole/split' }] }]
+    });
+    // Hand 8: All-In Side-Pot
+    addHand({
+      showdown: { type: 'sidepot' },
+      actions: [
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Eva', type: 'all-in', paid: 200, isAllIn: true },
+        { street: 'preflop', playerId: 'Anna', type: 'raise', paid: 400 },
+        { street: 'preflop', playerId: 'Ben', type: 'call', paid: 400 }
+      ],
+      pots: [
+        { potIndex: 0, type: 'main', amount: 615, contributions: { Eva: 200, Anna: 200, Ben: 200 }, eligiblePlayers: ['Eva', 'Anna', 'Ben'], awards: [{ playerId: 'Eva', amount: 615, share: 'high' }] },
+        { potIndex: 1, type: 'side', amount: 400, contributions: { Anna: 200, Ben: 200 }, eligiblePlayers: ['Anna', 'Ben'], awards: [{ playerId: 'Anna', amount: 400, share: 'high' }] }
+      ]
+    });
+    addHand({
+      actions: [
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Eva', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Clara', type: 'raise', paid: 45 }
+      ],
+      uncalledReturns: [{ playerId: 'Clara', amount: 35, street: 'preflop' }],
+      pots: [{ potIndex: 0, type: 'main', amount: 25, contributions: { Clara: 25 }, eligiblePlayers: ['Clara'], awards: [{ playerId: 'Clara', amount: 25, share: 'whole/split' }] }]
+    });
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'Eva', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Anna', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Ben', type: 'raise', paid: 150 },
+        { street: 'preflop', playerId: 'David', type: 'call', paid: 150 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 315, contributions: { Ben: 150, David: 150 }, eligiblePlayers: ['Ben', 'David'], awards: [{ playerId: 'Ben', amount: 315, share: 'high' }] }]
+    });
+    // Hand 11 (Seite 2): Omaha-8 Hi-Lo Split
+    addHand({
+      variant: 'Omaha-8 (O8)',
+      showdown: { type: 'hilo' },
+      actions: [
+        { street: 'preflop', playerId: 'Anna', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Clara', type: 'raise', paid: 120 },
+        { street: 'preflop', playerId: 'Anna', type: 'call', paid: 115 },
+        { street: 'river', playerId: 'Anna', type: 'raise', paid: 140 },
+        { street: 'river', playerId: 'Clara', type: 'call', paid: 140 }
+      ],
+      pots: [{
+        potIndex: 0,
+        type: 'main',
+        amount: 530,
+        contributions: { Anna: 530 },
+        eligiblePlayers: ['Anna', 'Clara'],
+        awards: [
+          { playerId: 'Anna', amount: 265, share: 'high' },
+          { playerId: 'Clara', amount: 265, share: 'low' }
+        ]
+      }]
+    });
+    addHand({
+      showdown: { type: 'standard' },
+      actions: [
+        { street: 'preflop', playerId: 'Ben', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'David', type: 'raise', paid: 110 },
+        { street: 'preflop', playerId: 'Eva', type: 'call', paid: 110 }
+      ],
+      pots: [{ potIndex: 0, type: 'main', amount: 235, contributions: { David: 110, Eva: 110 }, eligiblePlayers: ['David', 'Eva'], awards: [{ playerId: 'David', amount: 235, share: 'high' }] }]
+    });
+    addHand({
+      actions: [
+        { street: 'preflop', playerId: 'Clara', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Eva', type: 'raise', paid: 55 }
+      ],
+      uncalledReturns: [{ playerId: 'Eva', amount: 45, street: 'preflop' }],
+      pots: [{ potIndex: 0, type: 'main', amount: 25, contributions: { Eva: 25 }, eligiblePlayers: ['Eva'], awards: [{ playerId: 'Eva', amount: 25, share: 'whole/split' }] }]
+    });
+    addHand({
+      variant: 'Omaha-8 (O8)',
+      showdown: { type: 'hilo' },
+      actions: [
+        { street: 'preflop', playerId: 'David', type: 'blind', paid: 5 },
+        { street: 'preflop', playerId: 'Eva', type: 'blind', paid: 10 },
+        { street: 'preflop', playerId: 'Ben', type: 'raise', paid: 100 },
+        { street: 'preflop', playerId: 'Eva', type: 'call', paid: 90 }
+      ],
+      pots: [{
+        potIndex: 0,
+        type: 'main',
+        amount: 205,
+        contributions: { Ben: 100, Eva: 100 },
+        eligiblePlayers: ['Ben', 'Eva'],
+        awards: [
+          { playerId: 'Ben', amount: 105, share: 'high' },
+          { playerId: 'Eva', amount: 100, share: 'low' }
+        ]
+      }]
+    });
+
+    return {
+      id: 'demo-14-hands',
+      title: 'Demo · 14 Hände (Pagination-Test)',
+      isDemo: true,
+      sb: 5,
+      bb: 10,
+      ante: 0,
+      startedAt: baseTs,
+      createdAt: baseTs,
+      gameMode: "NL Hold'em / Omaha-8",
+      seats: [
+        { playerId: 'Anna', name: 'Anna', seat: 1, initialStack: 1000 },
+        { playerId: 'Ben', name: 'Ben', seat: 2, initialStack: 1000 },
+        { playerId: 'Clara', name: 'Clara', seat: 3, initialStack: 1000 },
+        { playerId: 'David', name: 'David', seat: 4, initialStack: 1000 },
+        { playerId: 'Eva', name: 'Eva', seat: 5, initialStack: 1000 }
+      ],
+      adjustments,
+      hands
+    };
+  }
+
+  /* =====================================================================
+   * 3. STATE
+   * ===================================================================== */
+  const state = {
+    sessions: [],
+    activeSessionIdx: 0,
+    pageIdx: 0,
+    flowMode: 'net',      // 'net' | 'gross'
+    dimInactive: false,
+    selectedPlayer: null, // Spielername
+    selectedHandIdx: null // globaler Index in session.hands
+  };
+
+  function log() {
+    console.log(state);
+  }
+  /* =====================================================================
+   * 4. PARSER, NORMALIZER & VALIDATOR (POKERTRACKERDESKTOP V3)
+   * ===================================================================== */
+  function describeType(v) {
+    if (v === null) return 'null';
+    if (v === undefined) return 'undefined';
+    if (Array.isArray(v)) return `Array(${v.length})`;
+    if (isPlainObject(v)) return `Object(${Object.keys(v).length} Keys)`;
+    return typeof v;
+  }
+
+  function makeStructDiag(root) {
+    if (!isPlainObject(root)) return `Root-Typ: ${describeType(root)}`;
+    const keys = Object.keys(root);
+    let totalHands = 0;
+    const sessArr = toArray(root.sessions);
+    for (const s of sessArr) {
+      if (isPlainObject(s)) totalHands += toArray(s.hands).length;
+    }
+    if (totalHands === 0 && root.hands) totalHands = toArray(root.hands).length;
+    return [
+      `Top-Level Keys: ${keys.slice(0, 15).join(', ')}`,
+      `Typ von players: ${describeType(root.players)}`,
+      `Typ von sessions: ${describeType(root.sessions)}`,
+      `Anzahl gefundener Hände: ${totalHands}`
+    ].join('\n');
+  }
+
+  function variantShort(v) {
+    const s = safeStr(v, 'NLH').toLowerCase();
+    if (s.includes('omaha-8') || s.includes('o8') || s.includes('hi-lo') || s.includes('hi/lo')) return 'O8';
+    if (s.includes('plo') || s.includes('omaha')) return 'PLO';
+    if (s.includes('razz')) return 'RAZZ';
+    if (s.includes('stud')) return 'STUD';
+    if (s.includes('hold')) return 'NLH';
+    return safeStr(v, 'NLH').slice(0, 4).toUpperCase();
+  }
+
+  function formatSessionTime(ts) {
+    if (!ts) return '';
+    try {
+      const d = new Date(toNum(ts, 0));
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function buildPlayerNameMap(rootPlayers, seats) {
+    const map = {};
+    for (const [k, v] of toEntries(rootPlayers)) {
+      if (isPlainObject(v)) {
+        const name = safeStr(v.name || v.playerName || v.label || k, k);
+        map[k] = name;
+        if (v.id !== undefined && v.id !== null) map[safeStr(v.id)] = name;
+      } else if (v !== null && v !== undefined) {
+        map[k] = safeStr(v);
+      }
+    }
+    for (const s of toArray(seats)) {
+      if (!isPlainObject(s)) continue;
+      const name = safeStr(s.name || s.playerName || map[safeStr(s.playerId)] || s.playerId, 'Spieler');
+      if (s.playerId !== undefined && s.playerId !== null) map[safeStr(s.playerId)] = name;
+      if (s.id !== undefined && s.id !== null) map[safeStr(s.id)] = name;
+      if (s.seat !== undefined && s.seat !== null) map['seat:' + safeStr(s.seat)] = name;
+    }
+    return map;
+  }
+
+  function resolvePlayerName(idOrObj, nameMap) {
+    if (idOrObj === null || idOrObj === undefined) return 'Unbekannt';
+    if (isPlainObject(idOrObj)) {
+      const id = safeStr(idOrObj.playerId || idOrObj.id || '');
+      if (id && nameMap[id]) return nameMap[id];
+      if (idOrObj.name) return safeStr(idOrObj.name);
+      if (idOrObj.player) return resolvePlayerName(idOrObj.player, nameMap);
+      if (id) return id;
+      return 'Unbekannt';
+    }
+    const key = safeStr(idOrObj);
+    return nameMap[key] || nameMap['seat:' + key] || key;
+  }
+
+  function normalizeSession(rawSession, rootPlayers, fallbackIdx) {
+    const seatsRaw = toArray(rawSession.seats);
+    const nameMap = buildPlayerNameMap(rootPlayers, seatsRaw);
+
+    const playerOrder = [];
+    const playerColor = {};
+    const initialStacks = {};
+
+    function ensurePlayer(name) {
+      const clean = safeStr(name, 'Unbekannt');
+      if (!playerColor[clean]) {
+        playerColor[clean] = PLAYER_COLORS[playerOrder.length % PLAYER_COLORS.length];
+        playerOrder.push(clean);
+      }
+      if (initialStacks[clean] === undefined) initialStacks[clean] = 0;
+      return clean;
+    }
+
+    for (const s of seatsRaw) {
+      if (!isPlainObject(s)) continue;
+      const pName = ensurePlayer(resolvePlayerName(s, nameMap));
+      initialStacks[pName] = toNum(s.initialStack !== undefined ? s.initialStack : s.stack, 0);
+    }
+
+    const handsRaw = toArray(rawSession.hands);
+    const hands = [];
+
+    for (let hi = 0; hi < handsRaw.length; hi++) {
+      const h = handsRaw[hi];
+      if (!isPlainObject(h)) continue;
+
+      const startStacks = {};
+      for (const s of toArray(h.startSeats)) {
+        if (!isPlainObject(s)) continue;
+        const pName = ensurePlayer(resolvePlayerName(s, nameMap));
+        startStacks[pName] = toNum(s.stack !== undefined ? s.stack : s.initialStack, 0);
+      }
+
+      // Actions
+      const actions = [];
+      const grossPaid = {};
+      for (const a of toArray(h.actions)) {
+        if (!isPlainObject(a)) continue;
+        const pName = ensurePlayer(resolvePlayerName(a.playerId !== undefined ? a.playerId : a.player, nameMap));
+        const paid = toNum(a.paid, 0);
+        grossPaid[pName] = (grossPaid[pName] || 0) + paid;
+        actions.push({
+          street: safeStr(a.street, 'preflop'),
+          player: pName,
+          type: safeStr(a.type || a.action, 'act'),
+          amount: toNum(a.amount, paid),
+          paid,
+          isAllIn: Boolean(a.isAllIn)
+        });
+      }
+
+      // Uncalled Returns
+      const uncalledReturns = [];
+      const returned = {};
+      for (const u of toArray(h.uncalledReturns)) {
+        if (!isPlainObject(u)) continue;
+        const pName = ensurePlayer(resolvePlayerName(u.playerId !== undefined ? u.playerId : u.player, nameMap));
+        const amt = toNum(u.amount, 0);
+        returned[pName] = (returned[pName] || 0) + amt;
+        uncalledReturns.push({
+          player: pName,
+          amount: amt,
+          street: safeStr(u.street, '')
+        });
+      }
+
+      // Netto-Einsätze aus actions.paid - uncalledReturns.amount
+      const netPaid = {};
+      let sumGrossPaid = 0;
+      let sumReturned = 0;
+      for (const p of playerOrder) {
+        const gp = grossPaid[p] || 0;
+        const rt = returned[p] || 0;
+        netPaid[p] = Math.max(0, gp - rt);
+        sumGrossPaid += gp;
+        sumReturned += rt;
+      }
+
+      // Pots & Awards (contributions als Object oder Array sicher lesen)
+      const pots = [];
+      const awardsByPlayer = {};
+      let totalPot = 0;
+      let hasSplitOrLow = false;
+      let contributionsMismatch = false;
+      let missingHighWinner = false;
+
+      const potsRaw = toArray(h.pots);
+      for (let pi = 0; pi < potsRaw.length; pi++) {
+        const pot = potsRaw[pi];
+        if (!isPlainObject(pot)) continue;
+        const awards = [];
+        let potHasHigh = false;
+        let potHasLow = false;
+        for (const aw of toArray(pot.awards)) {
+          if (!isPlainObject(aw)) continue;
+          const pName = ensurePlayer(resolvePlayerName(aw.playerId !== undefined ? aw.playerId : aw.player, nameMap));
+          const amt = toNum(aw.amount, 0);
+          const share = safeStr(aw.share, 'whole/split');
+          if (share.toLowerCase().includes('high') || share.toLowerCase().includes('whole')) potHasHigh = true;
+          if (share.toLowerCase().includes('low')) potHasLow = true;
+          awardsByPlayer[pName] = (awardsByPlayer[pName] || 0) + amt;
+          awards.push({ player: pName, amount: amt, share });
+        }
+        if (potHasLow) hasSplitOrLow = true;
+        if (potHasLow && !potHasHigh) missingHighWinner = true;
+
+        const contribEntries = toEntries(pot.contributions);
+        const contribMap = {};
+        for (const [ck, cv] of contribEntries) {
+          const pName = ensurePlayer(resolvePlayerName(ck, nameMap));
+          contribMap[pName] = toNum(cv, 0);
+        }
+        if (potsRaw.length === 1 && contribEntries.length > 0) {
+          for (const [cp, cv] of toEntries(contribMap)) {
+            if (Math.abs(cv - (netPaid[cp] || 0)) > 0.001) {
+              contributionsMismatch = true;
+            }
+          }
+        }
+
+        const potAmt = toNum(pot.amount, 0);
+        totalPot += potAmt;
+        pots.push({
+          potIndex: toNum(pot.potIndex, pi),
+          type: safeStr(pot.type, pi === 0 ? 'main' : 'side'),
+          amount: potAmt,
+          contributions: contribMap,
+          awards,
+          rake: toNum(pot.rake, 0)
+        });
+      }
+
+      // Deltas (Object-Map oder Array)
+      const deltas = {};
+      for (const [dk, dv] of toEntries(h.deltas)) {
+        if (isPlainObject(dv)) {
+          const pName = ensurePlayer(resolvePlayerName(dv, nameMap));
+          deltas[pName] = toNum(dv.delta !== undefined ? dv.delta : dv.amount, 0);
+        } else {
+          const pName = ensurePlayer(resolvePlayerName(dk, nameMap));
+          deltas[pName] = toNum(dv, 0);
+        }
+      }
+
+      let deltaSum = 0;
+      for (const p of playerOrder) {
+        if (deltas[p] === undefined) deltas[p] = 0;
+        deltaSum += deltas[p];
+      }
+
+      const logs = [];
+      for (const line of toArray(h.logs)) {
+        logs.push(safeStr(line));
+      }
+
+      const hasShowdown = h.showdown !== null && h.showdown !== undefined &&
+        (isPlainObject(h.showdown) || (Array.isArray(h.showdown) && h.showdown.length > 0));
+
+      const netPaidSum = sumGrossPaid - sumReturned;
+      const potCheckOk = Math.abs(netPaidSum - totalPot) < 0.01;
+      const deltaCheckOk = Math.abs(deltaSum) < 0.01;
+
+      hands.push({
+        idx: hi,
+        id: safeStr(h.id, 'hand-' + (hi + 1)),
+        handNumber: toNum(h.handNumber, hi + 1),
+        timestamp: h.timestamp !== undefined && h.timestamp !== null ? toNum(h.timestamp, null) : null,
+        completedAt: h.completedAt !== undefined && h.completedAt !== null ? toNum(h.completedAt, null) : null,
+        dealerSeat: h.dealerSeat !== undefined ? h.dealerSeat : null,
+        gameVariant: safeStr(h.gameVariant || rawSession.gameMode, "NL Hold'em (NLH)"),
+        variantShort: variantShort(h.gameVariant || rawSession.gameMode),
+        startStacks,
+        actions,
+        uncalledReturns,
+        grossPaid,
+        returned,
+        netPaid,
+        sumGrossPaid,
+        sumReturned,
+        netPaidSum,
+        pots,
+        totalPot,
+        awardsByPlayer,
+        deltas,
+        deltaSum,
+        hasShowdown,
+        hasSplitOrLow,
+        hasSidePot: pots.length > 1,
+        contributionsMismatch,
+        missingHighWinner,
+        potCheckOk,
+        deltaCheckOk,
+        logs,
+        afterStacks: {},
+        betweenAdj: {}
+      });
+    }
+
+    // Adjustments einlesen
+    const adjustments = [];
+    for (const adj of toArray(rawSession.adjustments)) {
+      if (!isPlainObject(adj)) continue;
+      const pName = ensurePlayer(resolvePlayerName(adj.playerId !== undefined ? adj.playerId : adj.player, nameMap));
+      adjustments.push({
+        id: safeStr(adj.id, ''),
+        player: pName,
+        amount: toNum(adj.amount, 0),
+        isBuyIn: Boolean(adj.isBuyIn),
+        timestamp: adj.timestamp !== undefined && adj.timestamp !== null ? toNum(adj.timestamp, null) : null
+      });
+    }
+
+    // Adjustments zwischen Hand k und Hand k+1 per Zeitstempel oder Stack-Differenz zuordnen
+    const usedAdj = {};
+    for (let i = 0; i < hands.length; i++) {
+      const h = hands[i];
+      const baseStart = Object.keys(h.startStacks).length > 0 ? h.startStacks : initialStacks;
+      for (const p of playerOrder) {
+        const st = baseStart[p] !== undefined ? baseStart[p] : (i === 0 ? (initialStacks[p] || 0) : (hands[i - 1].afterStacks[p] || 0));
+        h.startStacks[p] = st;
+        h.afterStacks[p] = st + (h.deltas[p] || 0);
+      }
+
+      if (i < hands.length - 1) {
+        const nextH = hands[i + 1];
+        const t1 = h.timestamp;
+        const t2 = nextH.timestamp;
+        for (let ai = 0; ai < adjustments.length; ai++) {
+          if (usedAdj[ai]) continue;
+          const adj = adjustments[ai];
+          if (t1 !== null && t2 !== null && adj.timestamp !== null && adj.timestamp >= t1 && adj.timestamp <= t2) {
+            usedAdj[ai] = true;
+            const prev = h.betweenAdj[adj.player] || { adj: 0, unexplained: 0, isBuyIn: false };
+            prev.adj += adj.amount;
+            if (adj.isBuyIn) prev.isBuyIn = true;
+            h.betweenAdj[adj.player] = prev;
+          }
+        }
+        // Kontinuitätsprüfung nextStartStack - (prevStartStack + prevDelta + adj)
+        for (const p of playerOrder) {
+          const nextStart = nextH.startStacks[p];
+          if (nextStart === undefined) continue;
+          const prevEnd = h.afterStacks[p] || 0;
+          const knownAdj = h.betweenAdj[p] ? h.betweenAdj[p].adj : 0;
+          const diff = nextStart - (prevEnd + knownAdj);
+          if (Math.abs(diff) > 0.01) {
+            const prev = h.betweenAdj[p] || { adj: 0, unexplained: 0, isBuyIn: false };
+            prev.unexplained += diff;
+            h.betweenAdj[p] = prev;
+          }
+        }
+      }
+    }
+
+    // Endstacks & Validierungszusammenfassung
+    const endStacks = {};
+    const lastHand = hands.length > 0 ? hands[hands.length - 1] : null;
+    for (const p of playerOrder) {
+      endStacks[p] = lastHand ? (lastHand.afterStacks[p] || 0) : (initialStacks[p] || 0);
+    }
+
+    let errorCount = 0;
+    let warnCount = 0;
+    for (const h of hands) {
+      if (!h.deltaCheckOk || !h.potCheckOk || h.missingHighWinner) errorCount++;
+      for (const [, info] of toEntries(h.betweenAdj)) {
+        if (Math.abs(info.unexplained || 0) > 0.01) warnCount++;
+      }
+    }
+
+    const totalAdj = toArray(adjustments).reduce((s, a) => s + a.amount, 0);
+    const idStr = safeStr(rawSession.id, 'session-' + (fallbackIdx + 1));
+    const startedTs = rawSession.startedAt || rawSession.createdAt || (hands[0] ? hands[0].timestamp : null);
+    const timeLabel = formatSessionTime(startedTs);
+    const baseTitle = safeStr(rawSession.title || rawSession.name, 'Session ' + (fallbackIdx + 1));
+    const displayLabel = `${baseTitle}${timeLabel ? ' · ' + timeLabel : ''} · ${hands.length} ${hands.length === 1 ? 'Hand' : 'Hände'} (${idStr.slice(0, 6)})`;
+
+    return {
+      id: idStr,
+      title: baseTitle,
+      displayLabel,
+      isDemo: Boolean(rawSession.isDemo),
+      sb: toNum(rawSession.sb, 5),
+      bb: toNum(rawSession.bb, 10),
+      ante: toNum(rawSession.ante, 0),
+      startedAt: startedTs,
+      playerOrder,
+      playerColor,
+      initialStacks,
+      endStacks,
+      adjustments,
+      totalAdj,
+      hands,
+      errorCount,
+      warnCount
+    };
+  }
+
+  function parseImportJson(rawText) {
+    const clean = safeStr(rawText).replace(/^\uFEFF/, '').trim();
+    if (!clean) {
+      const err = new Error('Leere Eingabe.');
+      err.phase = 'JSON-Parsing';
+      err.diag = 'Kein Text vorhanden.';
+      throw err;
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(clean);
+    } catch (e) {
+      const msg = safeStr(e && e.message, String(e));
+      const hint = 'JSON wirkt unvollständig/abgeschnitten — prüfe, ob der Text vollständig kopiert wurde.';
+      const err = new Error(`${msg}\n${hint}`);
+      err.phase = 'JSON-Parsing';
+      err.stack = e && e.stack ? e.stack : '';
+      err.diag = `Textlänge: ${clean.length} Zeichen\nEnde: ...${clean.slice(-80)}`;
+      throw err;
+    }
+
+    let rawSessions = [];
+    let rootPlayers = {};
+    try {
+      if (Array.isArray(parsed)) {
+        rawSessions = parsed;
+      } else if (isPlainObject(parsed)) {
+        rootPlayers = isPlainObject(parsed.players) ? parsed.players : {};
+        if (parsed.sessions !== undefined) {
+          rawSessions = toArray(parsed.sessions);
+        } else if (isPlainObject(parsed.data) && parsed.data.sessions !== undefined) {
+          if (isPlainObject(parsed.data.players)) rootPlayers = parsed.data.players;
+          rawSessions = toArray(parsed.data.sessions);
+        } else if (parsed.hands !== undefined || parsed.seats !== undefined) {
+          rawSessions = [parsed];
+        } else {
+          const vals = toArray(parsed);
+          const candidate = [];
+          for (const v of vals) {
+            if (isPlainObject(v) && (v.hands !== undefined || v.seats !== undefined)) candidate.push(v);
+          }
+          rawSessions = candidate;
+        }
+      }
+    } catch (e) {
+      const err = new Error(safeStr(e && e.message, String(e)));
+      err.phase = 'Struktur-Erkennung';
+      err.stack = e && e.stack ? e.stack : '';
+      err.diag = makeStructDiag(parsed);
+      throw err;
+    }
+
+    if (rawSessions.length === 0) {
+      const err = new Error('Keine Sessions im JSON erkannt.');
+      err.phase = 'Struktur-Erkennung';
+      err.diag = makeStructDiag(parsed);
+      throw err;
+    }
+
+    const normalized = [];
+    for (let i = 0; i < rawSessions.length; i++) {
+      const sRaw = rawSessions[i];
+      if (!isPlainObject(sRaw)) continue;
+      try {
+        normalized.push(normalizeSession(sRaw, rootPlayers, i));
+      } catch (e) {
+        const err = new Error(safeStr(e && e.message, String(e)));
+        err.phase = 'Session-Normalisierung';
+        err.stack = e && e.stack ? e.stack : '';
+        err.diag = makeStructDiag(parsed);
+        throw err;
+      }
+    }
+    return normalized;
+  }
+
+  /* =====================================================================
+   * 5. UI-HELFER
+   * ===================================================================== */
+  const el = id => document.getElementById(id);
+  const activeSession = () => state.sessions[state.activeSessionIdx];
+
+  function fmt(n) {
+    const v = Math.round(toNum(n, 0) * 100) / 100;
+    return v.toLocaleString('de-DE');
+  }
+  function fmtSigned(n) {
+    const v = Math.round(toNum(n, 0) * 100) / 100;
+    return v > 0 ? '+' + fmt(v) : fmt(v);
+  }
+  function svgEl(tag, attrs, text) {
+    const node = document.createElementNS(SVG_NS, tag);
+    if (isPlainObject(attrs)) {
+      for (const [k, v] of toEntries(attrs)) {
+        if (v !== null && v !== undefined) node.setAttribute(k, safeStr(v));
+      }
+    }
+    if (text !== undefined && text !== null) node.textContent = safeStr(text);
+    return node;
+  }
+  function showToast(msg) {
+    const t = el('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => { t.style.display = 'none'; }, 3600);
+  }
+  function showTooltip(evt, title, rows) {
+    const tt = el('tooltip');
+    tt.innerHTML = '';
+    const t = document.createElement('div');
+    t.className = 'tt-title';
+    t.textContent = title;
+    tt.appendChild(t);
+    for (const r of toArray(rows)) {
+      const row = document.createElement('div');
+      row.className = 'tt-row';
+      const s1 = document.createElement('span');
+      s1.textContent = safeStr(r[0]);
+      const s2 = document.createElement('span');
+      s2.textContent = safeStr(r[1]);
+      row.appendChild(s1);
+      row.appendChild(s2);
+      tt.appendChild(row);
+    }
+    tt.style.display = 'block';
+    const x = Math.min(window.innerWidth - tt.offsetWidth - 12, evt.clientX + 14);
+    const y = Math.min(window.innerHeight - tt.offsetHeight - 12, evt.clientY + 14);
+    tt.style.left = Math.max(8, x) + 'px';
+    tt.style.top = Math.max(8, y) + 'px';
+  }
+  function hideTooltip() {
+    el('tooltip').style.display = 'none';
+  }
+  function getWindow() {
+    const s = activeSession();
+    const total = s.hands.length;
+    const pageCount = Math.max(1, Math.ceil(total / MAX_WINDOW));
+    if (state.pageIdx >= pageCount) state.pageIdx = pageCount - 1;
+    if (state.pageIdx < 0) state.pageIdx = 0;
+    const start = state.pageIdx * MAX_WINDOW;
+    const end = Math.min(total, start + MAX_WINDOW);
+    return { start, end, total, pageCount, hands: s.hands.slice(start, end) };
+  }
+
+  /* =====================================================================
+   * 6. RENDERING: CONTROLS, KPI, SVG-NETZ, INSPECTOR
+   * ===================================================================== */
+  function renderControlsAndKpis() {
+    const s = activeSession();
+    const sel = el('sessionSelect');
+    sel.innerHTML = '';
+    for (let i = 0; i < state.sessions.length; i++) {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = state.sessions[i].displayLabel;
+      if (i === state.activeSessionIdx) opt.selected = true;
+      sel.appendChild(opt);
+    }
+
+    el('btnTransitions').style.display = state.sessions.length >= 2 ? 'inline-flex' : 'none';
+    el('btnModeNet').classList.toggle('active', state.flowMode === 'net');
+    el('btnModeGross').classList.toggle('active', state.flowMode === 'gross');
+    el('btnDimInactive').classList.toggle('active', state.dimInactive);
+    el('btnClearPlayer').style.display = state.selectedPlayer ? 'inline-flex' : 'none';
+
+    const win = getWindow();
+    const pg = el('pagination');
+    pg.innerHTML = '';
+
+    const addPgBtn = (label, disabled, onClick, isActive) => {
+      const b = document.createElement('button');
+      b.className = 'page-btn mono' + (isActive ? ' active' : '');
+      b.textContent = label;
+      b.disabled = Boolean(disabled);
+      b.onclick = onClick;
+      pg.appendChild(b);
+    };
+
+    addPgBtn('«', state.pageIdx === 0, () => { state.pageIdx = 0; renderAll(); }, false);
+    addPgBtn('‹', state.pageIdx === 0, () => { state.pageIdx--; renderAll(); }, false);
+    for (let p = 0; p < win.pageCount; p++) {
+      const hs = p * MAX_WINDOW + 1;
+      const he = Math.min(win.total, (p + 1) * MAX_WINDOW);
+      addPgBtn(hs === he ? String(hs) : `${hs}–${he}`, false, () => { state.pageIdx = p; renderAll(); }, p === state.pageIdx);
+    }
+    addPgBtn('›', state.pageIdx >= win.pageCount - 1, () => { state.pageIdx++; renderAll(); }, false);
+    addPgBtn('»', state.pageIdx >= win.pageCount - 1, () => { state.pageIdx = win.pageCount - 1; renderAll(); }, false);
+
+    // KPIs
+    let potVol = 0;
+    let adjInWin = 0;
+    for (let i = 0; i < win.hands.length; i++) {
+      const h = win.hands[i];
+      potVol += h.totalPot;
+      if (i < win.hands.length - 1) {
+        for (const [, info] of toEntries(h.betweenAdj)) {
+          adjInWin += toNum(info.adj, 0);
+        }
+      }
+    }
+
+    el('kpiSession').textContent = s.title;
+    el('kpiWindow').textContent = win.total > 0 ? `${win.start + 1}–${win.end} von ${win.total}` : '0';
+    el('kpiPot').textContent = fmt(potVol);
+    el('kpiAdj').textContent = fmtSigned(adjInWin);
+    const stEl = el('kpiStatus');
+    stEl.classList.remove('ok', 'warn', 'err');
+    if (s.errorCount > 0) {
+      stEl.classList.add('err');
+      stEl.textContent = `${s.errorCount} Fehler`;
+    } else if (s.warnCount > 0) {
+      stEl.classList.add('warn');
+      stEl.textContent = `${s.warnCount} Hinweise`;
+    } else {
+      stEl.classList.add('ok');
+      stEl.textContent = '✓ OK (Δ=0)';
+    }
+  }
+
+  function renderNetwork() {
+    const svg = el('networkSvg');
+    svg.innerHTML = '';
+    const s = activeSession();
+    const win = getWindow();
+    const players = s.playerOrder;
+
+    el('networkTitle').textContent = `Swimlane Chip-Fluss-Netz · Hände ${win.start + 1}–${win.end} von ${win.total} (${state.flowMode === 'net' ? 'Netto-Fluss' : 'Brutto-Fluss'})`;
+
+    if (win.hands.length === 0) {
+      svg.setAttribute('width', '600');
+      svg.setAttribute('height', '160');
+      svg.appendChild(svgEl('text', { x: 300, y: 80, 'text-anchor': 'middle', fill: '#94a3b8' }, 'Keine Hände in dieser Session.'));
+      return;
+    }
+
+    const leftW = 196;
+    const colW = win.hands.length <= 4 ? 210 : (win.hands.length <= 7 ? 172 : 154);
+    const padTop = 74;
+    const padBottom = 34;
+    const rowH = 66;
+    const bodyH = Math.max(1, players.length) * rowH;
+    const totalW = leftW + win.hands.length * colW + 40;
+    const totalH = padTop + bodyH + padBottom;
+
+    svg.setAttribute('width', String(totalW));
+    svg.setAttribute('height', String(totalH));
+    svg.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
+
+    const yOf = p => padTop + players.indexOf(p) * rowH + rowH / 2;
+    const xOf = hi => leftW + hi * colW + colW / 2;
+
+    // Swimlanes
+    for (let i = 0; i < players.length; i++) {
+      const y = padTop + i * rowH;
+      svg.appendChild(svgEl('rect', {
+        x: 0, y, width: totalW, height: rowH,
+        fill: i % 2 === 0 ? 'rgba(25,35,48,0.42)' : 'rgba(12,17,24,0.2)',
+        stroke: 'rgba(36,48,65,0.55)', 'stroke-width': 1
+      }));
+    }
+
+    const firstH = win.hands[0];
+    const lastH = win.hands[win.hands.length - 1];
+
+    // Linke Spieler-Legende
+    for (const p of players) {
+      const y = yOf(p);
+      const col = s.playerColor[p];
+      const st0 = firstH.startStacks[p] !== undefined ? firstH.startStacks[p] : (s.initialStacks[p] || 0);
+      const st1 = lastH.afterStacks[p] !== undefined ? lastH.afterStacks[p] : st0;
+      const d = st1 - st0;
+      const isDim = state.selectedPlayer && state.selectedPlayer !== p;
+
+      const g = svgEl('g', { opacity: isDim ? 0.25 : 1, style: 'cursor:pointer' });
+      g.onclick = () => {
+        state.selectedPlayer = state.selectedPlayer === p ? null : p;
+        renderAll();
+      };
+      g.appendChild(svgEl('rect', {
+        x: 10, y: y - 22, width: leftW - 22, height: 44, rx: 8,
+        fill: '#141c26',
+        stroke: state.selectedPlayer === p ? '#38bdf8' : '#243041',
+        'stroke-width': state.selectedPlayer === p ? 2 : 1
+      }));
+      g.appendChild(svgEl('circle', { cx: 24, cy: y - 6, r: 5, fill: col }));
+      g.appendChild(svgEl('text', { x: 36, y: y - 2, fill: '#e6edf5', 'font-size': 12.5, 'font-weight': 700 }, p));
+      g.appendChild(svgEl('text', { x: leftW - 18, y: y - 2, 'text-anchor': 'end', fill: d > 0 ? '#22c55e' : (d < 0 ? '#f43f5e' : '#64748b'), 'font-size': 11, 'font-weight': 700, class: 'num' }, fmtSigned(d)));
+      g.appendChild(svgEl('text', { x: 20, y: y + 14, fill: '#94a3b8', 'font-size': 10.5, class: 'num' }, `${fmt(st0)} → ${fmt(st1)}`));
+      svg.appendChild(g);
+    }
+
+    const edgesLayer = svgEl('g');
+    const nodesLayer = svgEl('g');
+    svg.appendChild(edgesLayer);
+    svg.appendChild(nodesLayer);
+
+    // Spalten-Köpfe + Pot-Knoten + vertikale Chip-Flüsse
+    for (let hi = 0; hi < win.hands.length; hi++) {
+      const h = win.hands[hi];
+      const cx = xOf(hi);
+      const isSelHand = state.selectedHandIdx === h.idx;
+
+      if (isSelHand) {
+        svg.insertBefore(svgEl('rect', {
+          x: leftW + hi * colW + 4, y: 8, width: colW - 8, height: totalH - 18,
+          rx: 8, fill: 'rgba(56,189,248,0.06)', stroke: 'rgba(56,189,248,0.38)', 'stroke-width': 1.2
+        }), edgesLayer);
+      }
+
+      // Header Pill
+      const headG = svgEl('g', { style: 'cursor:pointer' });
+      headG.onclick = () => { state.selectedHandIdx = h.idx; renderInspector(); renderNetwork(); };
+      headG.appendChild(svgEl('rect', {
+        x: cx - 64, y: 12, width: 128, height: 48, rx: 8,
+        fill: '#192330',
+        stroke: isSelHand ? '#38bdf8' : ((!h.deltaCheckOk || !h.potCheckOk || h.missingHighWinner) ? '#f43f5e' : '#243041'),
+        'stroke-width': isSelHand ? 1.8 : 1
+      }));
+      const statusDot = (!h.deltaCheckOk || !h.potCheckOk || h.missingHighWinner) ? '⚠ ' : (h.hasSplitOrLow ? '½ ' : (h.hasSidePot ? 'S ' : (h.hasShowdown ? 'SD ' : '')));
+      headG.appendChild(svgEl('text', {
+        x: cx, y: 30, 'text-anchor': 'middle',
+        fill: isSelHand ? '#7dd3fc' : '#e6edf5', 'font-size': 12, 'font-weight': 700
+      }, `#${h.handNumber} · ${h.variantShort}`));
+      headG.appendChild(svgEl('text', {
+        x: cx, y: 49, 'text-anchor': 'middle',
+        fill: (!h.deltaCheckOk || !h.potCheckOk) ? '#fda4af' : (h.hasSplitOrLow ? '#fcd34d' : '#94a3b8'),
+        'font-size': 10.5, class: 'num'
+      }, `${statusDot}Pot ${fmt(h.totalPot)}`));
+      nodesLayer.appendChild(headG);
+
+      // Pot-Knoten in der Mitte der Hand-Spalte (etwas links neben den Stack-Knoten)
+      const potX = cx - 42;
+      const potY = padTop + bodyH / 2;
+      const potG = svgEl('g', { style: 'cursor:pointer' });
+      potG.onclick = () => { state.selectedHandIdx = h.idx; renderInspector(); renderNetwork(); };
+      potG.appendChild(svgEl('rect', {
+        x: potX - 24, y: potY - 16, width: 48, height: 32, rx: 10,
+        fill: '#141c26',
+        stroke: h.hasSplitOrLow ? '#f59e0b' : (isSelHand ? '#38bdf8' : '#33435a'),
+        'stroke-width': 1.5
+      }));
+      potG.appendChild(svgEl('text', {
+        x: potX, y: potY + 4, 'text-anchor': 'middle', fill: '#e6edf5', 'font-size': 10, 'font-weight': 700, class: 'num'
+      }, fmt(h.totalPot)));
+      potG.addEventListener('mousemove', e => showTooltip(e, `Hand #${h.handNumber} · Pot`, [
+        ['Variante', h.gameVariant],
+        ['Pot gesamt', fmt(h.totalPot)],
+        ['Brutto paid', fmt(h.sumGrossPaid)],
+        ['Uncalled zurück', fmt(h.sumReturned)]
+      ]));
+      potG.addEventListener('mouseleave', hideTooltip);
+      nodesLayer.appendChild(potG);
+
+      // Horizontale Kanten zur nächsten Hand
+      if (hi < win.hands.length - 1) {
+        const nextCx = xOf(hi + 1);
+        for (const p of players) {
+          const y = yOf(p);
+          const adjInfo = h.betweenAdj[p];
+          const hasAdj = adjInfo && Math.abs(adjInfo.adj) > 0.01;
+          const hasUnexp = adjInfo && Math.abs(adjInfo.unexplained) > 0.01;
+          const dimPlayer = state.selectedPlayer && state.selectedPlayer !== p;
+          const x1 = cx + 24;
+          const x2 = nextCx - 24;
+          const stroke = hasUnexp ? '#f43f5e' : (hasAdj ? '#f59e0b' : s.playerColor[p]);
+          const op = dimPlayer ? 0.1 : (hasAdj || hasUnexp ? 0.92 : 0.34);
+
+          edgesLayer.appendChild(svgEl('path', {
+            d: `M ${x1} ${y} C ${x1 + 36} ${y}, ${x2 - 36} ${y}, ${x2} ${y}`,
+            fill: 'none', stroke, 'stroke-width': hasAdj || hasUnexp ? 2.6 : 1.5,
+            'stroke-opacity': op
+          }));
+
+          if ((hasAdj || hasUnexp) && !dimPlayer) {
+            const mx = (x1 + x2) / 2;
+            const badgeText = hasUnexp
+              ? `Δ ${fmtSigned(adjInfo.unexplained)}!`
+              : `${fmtSigned(adjInfo.adj)} ${adjInfo.isBuyIn ? 'Buy-In' : 'Adj'}`;
+            const bg = hasUnexp ? 'rgba(244,63,94,0.22)' : 'rgba(245,158,11,0.22)';
+            const bd = hasUnexp ? '#f43f5e' : '#f59e0b';
+            const tc = hasUnexp ? '#fda4af' : '#fcd34d';
+            nodesLayer.appendChild(svgEl('rect', {
+              x: mx - 36, y: y - 22, width: 72, height: 15, rx: 4, fill: bg, stroke: bd, 'stroke-width': 1
+            }));
+            nodesLayer.appendChild(svgEl('text', {
+              x: mx, y: y - 11, 'text-anchor': 'middle', fill: tc, 'font-size': 9.2, 'font-weight': 700, class: 'num'
+            }, badgeText));
+          }
+        }
+      }
+
+      // Vertikale/gebogene Fluss-Kanten Spieler <-> Pot
+      for (const p of players) {
+        const y = yOf(p);
+        const d = h.deltas[p] || 0;
+        const dimPlayer = state.selectedPlayer && state.selectedPlayer !== p;
+        const dimZero = state.dimInactive && d === 0 && state.flowMode === 'net';
+
+        if (state.flowMode === 'net') {
+          if (d !== 0) {
+            const w = Math.max(1.5, Math.min(8, Math.sqrt(Math.abs(d)) * 0.34));
+            const color = d > 0 ? '#22c55e' : '#f43f5e';
+            const pathD = d < 0
+              ? `M ${cx} ${y} C ${cx - 24} ${y}, ${potX + 18} ${potY}, ${potX} ${potY}`
+              : `M ${potX} ${potY} C ${potX + 18} ${potY}, ${cx - 24} ${y}, ${cx} ${y}`;
+            const pEl = svgEl('path', {
+              d: pathD, fill: 'none', stroke: color, 'stroke-width': w,
+              'stroke-opacity': dimPlayer ? 0.08 : 0.72, 'stroke-linecap': 'round'
+            });
+            pEl.addEventListener('mousemove', e => showTooltip(e, `H#${h.handNumber} · ${p}`, [
+              ['Netto-Delta', fmtSigned(d)],
+              ['Start-Stack', fmt(h.startStacks[p] || 0)],
+              ['End-Stack', fmt(h.afterStacks[p] || 0)]
+            ]));
+            pEl.addEventListener('mouseleave', hideTooltip);
+            edgesLayer.appendChild(pEl);
+          }
+        } else {
+          const paid = h.netPaid[p] || 0;
+          const won = h.awardsByPlayer[p] || 0;
+          if (paid > 0) {
+            const w = Math.max(1.3, Math.min(7.5, Math.sqrt(paid) * 0.32));
+            const pEl = svgEl('path', {
+              d: `M ${cx - 8} ${y - 3} C ${cx - 32} ${y - 12}, ${potX + 14} ${potY - 6}, ${potX} ${potY}`,
+              fill: 'none', stroke: '#f43f5e', 'stroke-width': w,
+              'stroke-opacity': dimPlayer ? 0.08 : 0.62, 'stroke-linecap': 'round'
+            });
+            pEl.addEventListener('mousemove', e => showTooltip(e, `H#${h.handNumber} · Einsatz ${p}`, [
+              ['Effektiv (paid - uncalled)', fmt(paid)],
+              ['Brutto paid', fmt(h.grossPaid[p] || 0)],
+              ['Uncalled zurück', fmt(h.returned[p] || 0)]
+            ]));
+            pEl.addEventListener('mouseleave', hideTooltip);
+            edgesLayer.appendChild(pEl);
+          }
+          if (won > 0) {
+            const w = Math.max(1.6, Math.min(8.5, Math.sqrt(won) * 0.34));
+            const pEl = svgEl('path', {
+              d: `M ${potX} ${potY} C ${potX + 18} ${potY + 8}, ${cx - 28} ${y + 10}, ${cx - 8} ${y + 3}`,
+              fill: 'none', stroke: '#22c55e', 'stroke-width': w,
+              'stroke-opacity': dimPlayer ? 0.08 : 0.85, 'stroke-linecap': 'round'
+            });
+            pEl.addEventListener('mousemove', e => showTooltip(e, `H#${h.handNumber} · Award ${p}`, [
+              ['Auszahlung', fmt(won)],
+              ['Netto-Delta', fmtSigned(d)]
+            ]));
+            pEl.addEventListener('mouseleave', hideTooltip);
+            edgesLayer.appendChild(pEl);
+          }
+        }
+
+        // Knoten (Spieler, Hand)
+        const nOp = dimPlayer ? 0.2 : (dimZero ? 0.35 : 1);
+        const nodeG = svgEl('g', { opacity: nOp, style: 'cursor:pointer' });
+        nodeG.onclick = () => {
+          state.selectedHandIdx = h.idx;
+          state.selectedPlayer = state.selectedPlayer === p ? null : p;
+          renderAll();
+        };
+        nodeG.appendChild(svgEl('rect', {
+          x: cx - 24, y: y - 14, width: 48, height: 28, rx: 14,
+          fill: d > 0 ? 'rgba(34,197,94,0.16)' : (d < 0 ? 'rgba(244,63,94,0.16)' : '#141c26'),
+          stroke: (isSelHand && state.selectedPlayer === p) ? '#38bdf8' : (d > 0 ? '#22c55e' : (d < 0 ? '#f43f5e' : '#33435a')),
+          'stroke-width': d !== 0 ? 1.5 : 1
+        }));
+        nodeG.appendChild(svgEl('text', {
+          x: cx, y: y + 4, 'text-anchor': 'middle',
+          fill: d > 0 ? '#86efac' : (d < 0 ? '#fda4af' : '#64748b'),
+          'font-size': 11, 'font-weight': 700, class: 'num'
+        }, d === 0 ? '0' : fmtSigned(d)));
+        nodeG.addEventListener('mousemove', e => showTooltip(e, `H#${h.handNumber} · ${p}`, [
+          ['Start-Stack', fmt(h.startStacks[p] || 0)],
+          ['Delta', fmtSigned(d)],
+          ['End-Stack', fmt(h.afterStacks[p] || 0)],
+          ['Eff. Einsatz', fmt(h.netPaid[p] || 0)],
+          ['Award', fmt(h.awardsByPlayer[p] || 0)]
+        ]));
+        nodeG.addEventListener('mouseleave', hideTooltip);
+        nodesLayer.appendChild(nodeG);
+      }
+    }
+  }
+
+  function renderInspector() {
+    const s = activeSession();
+    const content = el('inspectorContent');
+    content.innerHTML = '';
+
+    const idx = state.selectedHandIdx !== null && s.hands[state.selectedHandIdx] ? state.selectedHandIdx : 0;
+    const h = s.hands[idx];
+    if (!h) {
+      el('inspectorTitle').textContent = 'Detail-Inspector';
+      return;
+    }
+
+    el('inspectorTitle').textContent = `Hand #${h.handNumber} · ${h.gameVariant}`;
+    el('inspectorSubtitle').textContent = `Dealer Seat: ${h.dealerSeat ?? '—'} · Blinds: ${s.sb}/${s.bb}${s.ante ? ' Ante ' + s.ante : ''} · Pot: ${fmt(h.totalPot)}`;
+
+    const grid = document.createElement('div');
+    grid.className = 'inspector-grid';
+
+    // Karte 1: Validierung & Pots/Awards
+    const c1 = document.createElement('div');
+    c1.className = 'card';
+    let notices = '';
+    notices += `<div class="notice ${h.deltaCheckOk ? 'ok' : 'err'}">Σ deltas = <strong class="num">${fmtSigned(h.deltaSum)}</strong> ${h.deltaCheckOk ? '(OK)' : '(FEHLER)'}</div>`;
+    notices += `<div class="notice ${h.potCheckOk ? 'ok' : 'err'}">Brutto (${fmt(h.sumGrossPaid)}) − Uncalled (${fmt(h.sumReturned)}) = <strong class="num">${fmt(h.netPaidSum)}</strong> vs. Pot <strong class="num">${fmt(h.totalPot)}</strong></div>`;
+    if (h.missingHighWinner) {
+      notices += `<div class="notice err">Warnung: Hi-Lo/Split-Pot ohne <code>high</code>-Award gefunden!</div>`;
+    }
+    if (h.contributionsMismatch) {
+      notices += `<div class="notice info">Hinweis: <code>pots[0].contributions</code> weicht im Originalexport von den echten <code>actions[].paid</code>-Einsätzen ab — diese App rechnet korrekt unabhängig davon.</div>`;
+    }
+
+    let potsHtml = '';
+    for (let i = 0; i < h.pots.length; i++) {
+      const pot = h.pots[i];
+      let awHtml = '';
+      for (const aw of pot.awards) {
+        awHtml += `<tr><td>${aw.player}</td><td><span class="badge ${aw.share.toLowerCase().includes('low') ? 'warn' : 'ok'}">${aw.share}</span></td><td class="r pos">+${fmt(aw.amount)}</td></tr>`;
+      }
+      potsHtml += `<div style="margin-top:8px"><div style="display:flex;justify-content:space-between;font-weight:600;margin-bottom:3px"><span>Pot ${pot.potIndex} (${pot.type})</span><span class="num sky">${fmt(pot.amount)}</span></div><table class="tbl"><tbody>${awHtml}</tbody></table></div>`;
+    }
+    if (h.uncalledReturns.length > 0) {
+      let retText = '';
+      for (let i = 0; i < h.uncalledReturns.length; i++) {
+        const u = h.uncalledReturns[i];
+        retText += (i > 0 ? ', ' : '') + `${u.player} (+${fmt(u.amount)})`;
+      }
+      potsHtml += `<div class="notice warn" style="margin-top:8px"><strong>Uncalled Returns:</strong> ${retText}</div>`;
+    }
+    c1.innerHTML = `<h3>Validierung &amp; Pots</h3>${notices}${potsHtml}`;
+    grid.appendChild(c1);
+
+    // Karte 2: Spieler-Übersicht dieser Hand
+    const c2 = document.createElement('div');
+    c2.className = 'card';
+    let rowsHtml = '';
+    for (const p of s.playerOrder) {
+      const d = h.deltas[p] || 0;
+      const st0 = h.startStacks[p] || 0;
+      const st1 = h.afterStacks[p] || 0;
+      rowsHtml += `<tr><td>${p}</td><td class="r muted">${fmt(st0)}</td><td class="r">${fmt(h.netPaid[p] || 0)}</td><td class="r ${d > 0 ? 'pos' : (d < 0 ? 'neg' : 'muted')}">${d === 0 ? '0' : fmtSigned(d)}</td><td class="r">${fmt(st1)}</td></tr>`;
+    }
+    c2.innerHTML = `<h3>Spieler-Bilanz (H#${h.handNumber})</h3><table class="tbl"><thead><tr><th>Spieler</th><th class="r">Start</th><th class="r">Einsatz</th><th class="r">Delta</th><th class="r">Ende</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    grid.appendChild(c2);
+
+    // Karte 3: Aktionen & Log-Protokoll
+    const c3 = document.createElement('div');
+    c3.className = 'card';
+    let logHtml = '';
+    if (h.logs.length > 0) {
+      for (const line of h.logs) {
+        const esc = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        logHtml += `<div>${esc}</div>`;
+      }
+    } else {
+      for (const a of h.actions) {
+        logHtml += `<div>[${a.street}] ${a.player}: ${a.type} ${a.paid > 0 ? fmt(a.paid) : ''}</div>`;
+      }
+    }
+    c3.innerHTML = `<h3>Protokoll (logs)</h3><div class="log-list">${logHtml || '<span class="muted">Keine Log-Einträge</span>'}</div>`;
+    grid.appendChild(c3);
+
+    content.appendChild(grid);
+  }
+
+  function renderTransitionsModal() {
+    const body = el('transitionsBody');
+    body.innerHTML = '';
+    if (state.sessions.length < 2) {
+      body.innerHTML = '<div class="muted">Mindestens 2 Sessions erforderlich.</div>';
+      return;
+    }
+
+    for (let i = 0; i < state.sessions.length - 1; i++) {
+      const sA = state.sessions[i];
+      const sB = state.sessions[i + 1];
+      const playersSet = {};
+      for (const p of sA.playerOrder) playersSet[p] = true;
+      for (const p of sB.playerOrder) playersSet[p] = true;
+      const allPlayers = Object.keys(playersSet);
+
+      let sumA = 0, sumB = 0;
+      let rows = '';
+      for (const p of allPlayers) {
+        const endA = sA.endStacks[p] !== undefined ? sA.endStacks[p] : null;
+        const startB = sB.initialStacks[p] !== undefined ? sB.initialStacks[p] : null;
+        if (endA !== null) sumA += endA;
+        if (startB !== null) sumB += startB;
+        const diff = (startB !== null && endA !== null) ? (startB - endA) : null;
+        rows += `<tr>
+          <td>${p}</td>
+          <td class="r">${endA !== null ? fmt(endA) : '—'}</td>
+          <td class="r">${startB !== null ? fmt(startB) : '—'}</td>
+          <td class="r ${diff === null ? 'muted' : (diff > 0 ? 'pos' : (diff < 0 ? 'neg' : 'muted'))}">${diff === null ? '—' : (diff === 0 ? '0' : fmtSigned(diff))}</td>
+        </tr>`;
+      }
+      const totalDiff = sumB - sumA;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <h3><span>${sA.displayLabel} → ${sB.displayLabel}</span></h3>
+        <table class="tbl">
+          <thead><tr><th>Spieler</th><th class="r">Ende Session ${i + 1}</th><th class="r">Start Session ${i + 2}</th><th class="r">Differenz</th></tr></thead>
+          <tbody>
+            ${rows}
+            <tr style="font-weight:700;border-top:1px solid var(--border-strong)">
+              <td>Summe</td><td class="r">${fmt(sumA)}</td><td class="r">${fmt(sumB)}</td>
+              <td class="r ${totalDiff > 0 ? 'pos' : (totalDiff < 0 ? 'neg' : '')}">${fmtSigned(totalDiff)}</td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+      body.appendChild(card);
+    }
+  }
+
+  function renderAll() {
+    try {
+      renderControlsAndKpis();
+      renderNetwork();
+      renderInspector();
+    } catch (e) {
+      showImportError({ phase: 'Rendering', message: safeStr(e && e.message, String(e)), stack: e && e.stack ? e.stack : '' });
+    }
+  }
+
+  function showImportError(err) {
+    const box = el('errorBox');
+    const det = el('errorDetails');
+    const pre = el('errorDetailsPre');
+    box.textContent = `[Phase: ${err.phase || 'Import'}] ${err.message || String(err)}`;
+    box.style.display = 'block';
+    const extra = [err.diag || '', err.stack || ''].filter(Boolean).join('\n\n');
+    if (extra) {
+      pre.textContent = extra;
+      det.style.display = 'block';
+    } else {
+      det.style.display = 'none';
+    }
+    el('pasteModal').classList.add('open');
+  }
+
+  function handleJsonImportText(text) {
+    const imported = parseImportJson(text);
+    let totalHands = 0;
+    for (const s of imported) totalHands += s.hands.length;
+    state.sessions = imported;
+    state.activeSessionIdx = 0;
+    state.pageIdx = 0;
+    state.selectedPlayer = null;
+    state.selectedHandIdx = imported[0] && imported[0].hands.length > 0 ? 0 : null;
+    el('pasteModal').classList.remove('open');
+    renderAll();
+    showToast(`${imported.length} ${imported.length === 1 ? 'Session' : 'Sessions'}, ${totalHands} Hände importiert`);
+  }
+
+  function readFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        handleJsonImportText(safeStr(reader.result, ''));
+      } catch (err) {
+        el('jsonTextarea').value = safeStr(reader.result, '');
+        showImportError(err);
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  /* =====================================================================
+   * 7. EVENTS
+   * ===================================================================== */
+  function bindEvents() {
+    el('sessionSelect').onchange = e => {
+      state.activeSessionIdx = toNum(e.target.value, 0);
+      state.pageIdx = 0;
+      state.selectedPlayer = null;
+      state.selectedHandIdx = 0;
+      renderAll();
+    };
+    el('btnModeNet').onclick = () => { state.flowMode = 'net'; renderAll(); };
+    el('btnModeGross').onclick = () => { state.flowMode = 'gross'; renderAll(); };
+    el('btnDimInactive').onclick = () => { state.dimInactive = !state.dimInactive; renderAll(); };
+    el('btnClearPlayer').onclick = () => { state.selectedPlayer = null; renderAll(); };
+
+    el('btnLoadFile').onclick = () => el('fileInput').click();
+    el('fileInput').onchange = e => {
+      const f = e.target.files && e.target.files[0];
+      if (f) readFile(f);
+      e.target.value = '';
+    };
+
+    el('btnPasteJson').onclick = () => {
+      el('errorBox').style.display = 'none';
+      el('errorDetails').style.display = 'none';
+      el('pasteModal').classList.add('open');
+    };
+    el('btnClosePaste').onclick = el('btnCancelPaste').onclick = () => el('pasteModal').classList.remove('open');
+    el('btnImportPaste').onclick = () => {
+      try {
+        handleJsonImportText(el('jsonTextarea').value);
+      } catch (err) {
+        showImportError(err);
+      }
+    };
+
+    el('btnTransitions').onclick = () => {
+      renderTransitionsModal();
+      el('transitionsModal').classList.add('open');
+    };
+    el('btnCloseTransitions').onclick = () => el('transitionsModal').classList.remove('open');
+    el('transitionsModal').onclick = e => { if (e.target === el('transitionsModal')) el('transitionsModal').classList.remove('open'); };
+
+    window.addEventListener('dragover', e => { e.preventDefault(); el('dropOverlay').classList.add('show'); });
+    window.addEventListener('dragleave', e => { if (e.relatedTarget === null) el('dropOverlay').classList.remove('show'); });
+    window.addEventListener('drop', e => {
+      e.preventDefault();
+      el('dropOverlay').classList.remove('show');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) readFile(f);
+    });
+  }
+
+  /* =====================================================================
+   * 8. INIT
+   * ===================================================================== */
+  const s1 = parseImportJson(JSON.stringify(BUILTIN_V3_SESSION_1))[0];
+  const demo = normalizeSession(buildDemoSessionObj(), {}, 1);
+  state.sessions = [s1, demo];
+  state.activeSessionIdx = 0;
+  state.selectedHandIdx = 0;
+  bindEvents();
+  renderAll();
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
-straddle option?
-27o thing
-fix badugi
-bong pot
-check calcs
+- [ ] straddle option?
+- [ ] 27o thing
+- [ ] fix badugi
+- [ ] bong pot
+- [x] check calcs

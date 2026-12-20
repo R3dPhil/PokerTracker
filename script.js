@@ -3710,9 +3710,8 @@ async function exportAllData() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-
   if (!isSingle) {
-    // Hier deinen bestehenden Code zum Speichern von "Letzter Export" lassen
+    AppState.lastExportAt = Date.now();;
     syncBackupStatusDot();
   }
 }
@@ -4652,12 +4651,7 @@ function bindEvents() {
   }
 
   const openBackup = () => {
-    const lastLbl = document.getElementById("last-export-label");
-    if (lastLbl) {
-      lastLbl.textContent = AppState.lastExportAt
-        ? new Date(AppState.lastExportAt).toLocaleString("de-DE")
-        : "Noch nie";
-    }
+    populateExportSessionSelect();
     document.getElementById("modal-backup")?.classList.remove("hidden");
   };
   navbackup?.addEventListener("click", openBackup);
@@ -5677,10 +5671,25 @@ async function clearSessionsMemory({ keepActive = false, clearPlayers = false } 
 }
 
 function syncBackupStatusDot() {
+  if (!AppState) {
+    console.error("AppState is not initialized");
+    return;
+  }
   const dot = document.getElementById("backup-status-dot");
   const label = document.getElementById("last-export-label");
   if (!dot || !label) return;
-  dot.classList.toggle("is-ok", label.textContent.trim() !== "Noch nie");
+  if (!AppState.lastExportAt) {
+    label.textContent = "Noch nie";
+    dot.classList.remove("is-ok");
+  } else {
+    const lastExportDate = new Date(AppState.lastExportAt);
+    label.textContent = lastExportDate.toLocaleString("de-DE", {
+      dateStyle: "short",
+      timeStyle: "short"
+    });
+    const daysSince = (Date.now() - AppState.lastExportAt) / (1000 * 60 * 60 * 24);
+    dot.classList.toggle("is-ok", daysSince <= 7);
+  }
 }
 
 function updateExportScopeUI() {
@@ -5702,16 +5711,11 @@ function updateExportScopeUI() {
 
 function populateExportSessionSelect() {
   const select = document.getElementById("export-session-select");
-  const countBadge = document.getElementById("backup-session-count");
   if (!select) return;
 
   const prevValue = select.value || "all";
   const sessions = Object.values(AppState.sessions || {})
     .sort((a, b) => (b.startedAt || b.createdAt || 0) - (a.startedAt || a.createdAt || 0));
-
-  if (countBadge) {
-    countBadge.textContent = sessions.length === 1 ? "1 Session" : `${sessions.length} Sessions`;
-  }
 
   select.innerHTML = "";
   const allOpt = document.createElement("option");
@@ -5743,9 +5747,7 @@ function buildExportPayload(selectedSessionId = "all") {
   const sessionsOut = {};
   const playersOut = {};
 
-  const targetSessions = isSingle
-    ? [allSessions[selectedSessionId]]
-    : Object.values(allSessions);
+  const targetSessions = isSingle ? [allSessions[selectedSessionId]] : Object.values(allSessions);
 
   const playerIds = new Set();
 
