@@ -3063,7 +3063,7 @@ function renderTableView() {
         }
       }
     }
-      syncSeatSwapUI();
+    syncSeatSwapUI();
   }
 
   const livePlayerMap = new Map(engine ? engine.players.map(p => [p.playerId, p]) : []);
@@ -6180,11 +6180,108 @@ function bindSeatSwapEvents() {
   const tableEl = getPokerTableEl();
   if (!toggleBtn || !tableEl) return;
 
+  const SEAT_SELECTOR = "[data-swap-player-id]";
+  const isSwapActive = () => seatSwapMode && !AppState.liveEngine;
+
   toggleBtn.addEventListener("click", () => {
     if (toggleBtn.disabled || AppState.liveEngine) return;
     setSeatSwapMode(!seatSwapMode);
   });
+
+  // 1. Per Drag & Drop tauschen
+  tableEl.addEventListener("dragstart", (e) => {
+    if (!isSwapActive()) {
+      e.preventDefault();
+      return;
+    }
+    const seatEl = e.target.closest?.(SEAT_SELECTOR);
+    if (!seatEl) return;
+
+    draggedSwapPlayerId = seatEl.dataset.swapPlayerId;
+    seatEl.classList.add("seat-swap-dragging");
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", draggedSwapPlayerId);
+    }
+  });
+
+  tableEl.addEventListener("dragover", (e) => {
+    if (!isSwapActive() || !draggedSwapPlayerId) return;
+    const seatEl = e.target.closest?.(SEAT_SELECTOR);
+    if (!seatEl || seatEl.dataset.swapPlayerId === draggedSwapPlayerId) return;
+
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+
+    tableEl.querySelectorAll(".seat-swap-over").forEach(el => {
+      if (el !== seatEl) el.classList.remove("seat-swap-over");
+    });
+    seatEl.classList.add("seat-swap-over");
+  });
+
+  tableEl.addEventListener("dragleave", (e) => {
+    const seatEl = e.target.closest?.(SEAT_SELECTOR);
+    if (seatEl && !seatEl.contains(e.relatedTarget)) {
+      seatEl.classList.remove("seat-swap-over");
+    }
+  });
+
+  tableEl.addEventListener("drop", (e) => {
+    if (!isSwapActive()) return;
+    const targetEl = e.target.closest?.(SEAT_SELECTOR);
+    if (!targetEl) return;
+
+    e.preventDefault();
+    const fromId = draggedSwapPlayerId || e.dataTransfer?.getData("text/plain");
+    const toId = targetEl.dataset.swapPlayerId;
+
+    draggedSwapPlayerId = null;
+    selectedSwapPlayerId = null;
+    clearSeatSwapClasses();
+
+    if (fromId && toId && fromId !== toId) {
+      swapSessionSeats(fromId, toId);
+    }
+  });
+
+  tableEl.addEventListener("dragend", () => {
+    draggedSwapPlayerId = null;
+    tableEl.querySelectorAll(".seat-swap-dragging, .seat-swap-over").forEach(el => {
+      el.classList.remove("seat-swap-dragging", "seat-swap-over");
+    });
+  });
+
+  // 2. Per zwei Klicks/Taps tauschen
+  tableEl.addEventListener("click", (e) => {
+    if (!isSwapActive()) return;
+    const seatEl = e.target.closest?.(SEAT_SELECTOR);
+    if (!seatEl) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const clickedId = seatEl.dataset.swapPlayerId;
+
+    if (!selectedSwapPlayerId) {
+      selectedSwapPlayerId = clickedId;
+      syncSeatSwapUI();
+      return;
+    }
+
+    if (selectedSwapPlayerId === clickedId) {
+      selectedSwapPlayerId = null;
+      clearSeatSwapClasses();
+      return;
+    }
+
+    const fromId = selectedSwapPlayerId;
+    selectedSwapPlayerId = null;
+    clearSeatSwapClasses();
+    swapSessionSeats(fromId, clickedId);
+  });
 }
+
+
 
 function getPokerTableEl() {
   return document.getElementById("poker-table") || document.querySelector(".poker-table");
